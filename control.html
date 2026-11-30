@@ -80,11 +80,11 @@ kbd{font:inherit;font-size:11px;padding:1px 5px;border:1px solid var(--line2);bo
     <section class="card" id="scenarioCard">
       <span class="lab">Scenario</span>
       <div class="lab" style="font-size:10px;margin-top:2px">Cyclist</div>
-      <div class="row"><button data-preset="alongside">Alongside</button><button data-preset="turnNo">Left turn · no reaction</button><button data-preset="turnYes">Left turn · driver slows</button></div>
+      <div class="row"><button data-preset="alongside">Alongside</button><button data-preset="turnNo">Right turn · no reaction</button><button data-preset="turnYes">Right turn · driver slows</button></div>
       <div class="lab" style="font-size:10px">Pedestrian</div>
       <div class="row"><button data-preset="pedOut">Steps out</button><button data-preset="pedYield">Waiting · car yields</button></div>
       <div class="lab" style="font-size:10px">Several road users</div>
-      <div class="row"><button data-preset="both">Cyclist + pedestrian</button><button data-preset="carBike">Car right · cyclist left</button></div>
+      <div class="row"><button data-preset="both">Cyclist + pedestrian</button><button data-preset="carBike">Car passing left · cyclist right</button></div>
       <div class="lab" style="font-size:10px">Explore</div>
       <div class="row"><button data-preset="explore">Level explorer (static)</button></div>
     </section>
@@ -115,7 +115,11 @@ kbd{font:inherit;font-size:11px;padding:1px 5px;border:1px solid var(--line2);bo
       <span class="lab">Conditions</span>
       <div class="row"><button data-env="day">Day</button><button data-env="night">Night</button><button data-env="rain">Rain</button></div>
       <span class="lab">Mirror cue</span>
-      <div class="row"><button data-enc="seen">Seen · dot path</button><button data-enc="extent">A · Extent</button><button data-enc="motion">B · Motion</button><button data-enc="icon">C · Icon</button></div>
+      <div class="row"><button data-enc="seen">Seen · dot path</button><button data-enc="line">Seen · light line</button><button data-enc="extent">A · Extent</button><button data-enc="motion">B · Motion</button><button data-enc="icon">C · Icon</button></div>
+      <span class="lab">Cluster view (A/B)</span>
+      <div class="row"><button data-cluster="2d">2D · top view</button><button data-cluster="3d">3D · perspective (V4)</button></div>
+      <span class="lab">Cluster icons (Danger + Imminent)</span>
+      <div class="row"><button data-icons="on">Icons on</button><button data-icons="off">Colour only</button></div>
       <span class="lab">Sound on the cluster screen</span>
       <div class="row"><button id="sndIn">Inside chime</button><button id="sndOut">Outside sound</button></div>
       <span class="lab">Windscreen field of view · <span id="fovV">90°</span></span>
@@ -145,6 +149,6 @@ kbd{font:inherit;font-size:11px;padding:1px 5px;border:1px solid var(--line2);bo
     </div>
   </div>
 </main>
-<script src="js/config.js?v=14"></script><script src="js/three-min.js?v=14"></script><script src="js/street3d.js?v=14"></script><script src="js/core.js?v=14"></script><script src="js/sync.js?v=14"></script><script src="js/live.js?v=14"></script><script src="js/views.js?v=14"></script>
-<script src="js/control.js?v=14"></script>
+<script src="js/config.js?v=19"></script><script src="js/three-min.js?v=19"></script><script src="js/street3d.js?v=19"></script><script src="js/core.js?v=19"></script><script src="js/sync.js?v=19"></script><script src="js/live.js?v=19"></script><script src="js/cluster3d.js?v=19"></script><script src="js/views.js?v=19"></script>
+<script src="js/control.js?v=19"></script>
 </body></html>
