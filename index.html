@@ -6,7 +6,7 @@
 :root{--bg:#0A0A0E;--tile:#131319;--line:#26262F;--fg:#F2F2F6;--muted:#8C8C9C;--seen:#B44BFF;color-scheme:dark}
 *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--fg);font-family:"Manrope",system-ui,sans-serif}
 main{max-width:860px;margin:0 auto;padding:40px 20px;display:grid;gap:22px}
-h1{margin:0;font-size:32px;letter-spacing:-.02em} h1 b{color:var(--seen)} p{margin:0;color:var(--muted);line-height:1.55;max-width:62ch}
+h1{margin:0;font-size:32px;letter-spacing:-.02em} h2{margin:12px 0 0;font-size:20px;letter-spacing:-.01em} h1 b{color:var(--seen)} p{margin:0;color:var(--muted);line-height:1.55;max-width:62ch}
 label{font-size:12px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);font-weight:700;display:flex;gap:10px;align-items:center}
 input{font:inherit;font-size:15px;background:var(--tile);color:var(--fg);border:1px solid var(--line);border-radius:10px;padding:8px 12px;width:200px;text-transform:none;letter-spacing:0}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px}
@@ -17,9 +17,14 @@ a.card:hover{border-color:var(--seen)} a.card b{font-size:16px} a.card span{font
 <p>One scenario, five screens. Open the wizard console on the facilitator's laptop and each screen on its own device, using the same room name. Every screen follows the console.</p>
 <label for="room">Room <input id="room" value="booth" autocomplete="off"></label>
 <div class="grid" id="grid"></div>
+<h2>Exterior simulator</h2>
+<p>The car seen from outside, with the Seen light following people the laptop camera detects. Run the controls on the laptop (camera, design panel, scenes) and put the projection view on the projector. Both use the room above.</p>
+<div class="grid" id="grid2"></div>
 </main>
 <script>
+const items2=[['exterior.html','Exterior · controls','Laptop: camera tracking, design panel, scenes. Opens the projection view.',true],['exterior.html?mode=present','Exterior · projection','Projector: the scene only, full screen. Follows the laptop.']];
 const items=[['control.html','Wizard console','Facilitator laptop: run scenarios, force levels, preview every screen.',true],['windscreen.html','Windscreen','Big monitor in front of the driver.'],['dashboard.html','Instrument cluster','The Seen instrument panel, full screen. Plays the sounds.'],['mirror.html?side=L','Left mirror','iPad in the left mirror housing.'],['mirror.html?side=R','Right mirror','iPad in the right mirror housing.']];
-function draw(){ const r=encodeURIComponent(document.getElementById('room').value.trim()||'booth'); document.getElementById('grid').innerHTML=items.map(([u,n,d,m])=>`<a class="card ${m?'main':''}" href="${u}${u.includes('?')?'&':'?'}room=${r}"><b>${n}</b><span>${d}</span></a>`).join(''); }
+const card=r=>([u,n,d,m])=>`<a class="card ${m?'main':''}" href="${u}${u.includes('?')?'&':'?'}room=${r}"><b>${n}</b><span>${d}</span></a>`;
+function draw(){ const r=encodeURIComponent(document.getElementById('room').value.trim()||'booth'); document.getElementById('grid2').innerHTML=items2.map(card(r)).join(''); document.getElementById('grid').innerHTML=items.map(([u,n,d,m])=>`<a class="card ${m?'main':''}" href="${u}${u.includes('?')?'&':'?'}room=${r}"><b>${n}</b><span>${d}</span></a>`).join(''); }
 document.getElementById('room').oninput=draw; draw();
 </script></body></html>

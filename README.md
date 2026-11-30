@@ -47,7 +47,7 @@ Tips: plug the iPads in, turn off auto-lock, and use Guided Access so the browse
 ## Participant driving (USB wheel + pedals)
 
 1. Plug the wheel and pedals into the **windscreen computer** (the one driving the big monitor). Use Chrome or Edge.
-2. Open the windscreen link, press a pedal once so the browser sees the wheel, then click **Set up wheel + pedals** (or press Shift+W). Follow the five steps (turn LEFT first on the steering step; feet off the pedals for the indicator steps). The setup is saved in that browser. If a pedal reads backwards (100% when released), click **Check pedals · flip a reversed one** on the windscreen start screen (or press Shift+C) and use Flip brake / Flip accelerator / Flip steering.
+2. Open the windscreen link, press a pedal once so the browser sees the wheel, then click **Set up wheel + pedals** (or press Shift+W). Steps: turn the wheel left first, then right; feet off the pedals → Next; hold the accelerator down → Next while holding; hold the brake down → Next while holding; then the two indicator buttons. The setup is saved in that browser. If a pedal still reads backwards: **Flip brake / Flip accelerator** in the wizard's Driving panel, or on the windscreen's **Check pedals** screen (Shift+C). A brake that reads fully pressed while the driver accelerates is flipped automatically.
 3. In the wizard console, choose **Driving → Participant drives (wheel)**. The drive starts when the participant presses the accelerator.
 
 How it works:
@@ -66,3 +66,13 @@ How it works:
 
 The **Add road users** buttons place cyclists and pedestrians relative to the car, so they work in both scripted and participant runs:
 in participant mode: cyclist from behind or slow ahead, in the bike lane (C) or on the centre line between the two directions (V); in scripted mode: cyclist from behind on the left (C), slow cyclist ahead on the left, cyclist from behind on the right (V); pedestrian crossing from the right / left, random pedestrian (P), and a pedestrian at the next left / right corner, who starts crossing the side street when the car is about 24 m away.
+
+## Exterior simulator (laptop + projector)
+
+`exterior.html` is the exterior camera simulator (the car seen from outside, with the Seen light following people the laptop camera detects). It has two connected views that use the same room name as the booth:
+
+- **Controls** (`exterior.html?room=booth`), on the laptop: camera tracking or mouse demo, the view (side / front / back / top), level, conditions, scenes and the design panel. **Projection view** in its header opens the projector page.
+- **Projection** (`exterior.html?room=booth&mode=present`), on the projector: the scene only, full screen (tap to start). It follows the laptop: design, view, level, the tracked people and the animation.
+
+With Firebase set up the two views can be on different computers. Without it, they still connect when both windows are on the same computer (the usual setup: laptop with the projector as its second screen).
+A car photo uploaded with "Use my car photo" stays on the laptop; the projection keeps the built-in car photos.
