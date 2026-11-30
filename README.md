@@ -74,5 +74,23 @@ in participant mode: cyclist from behind or slow ahead, in the bike lane (C) or 
 - **Controls** (`exterior.html?room=booth`), on the laptop: camera tracking or mouse demo, the view (side / front / back / top), level, conditions, scenes and the design panel. **Projection view** in its header opens the projector page.
 - **Projection** (`exterior.html?room=booth&mode=present`), on the projector: the scene only, full screen (tap to start). It follows the laptop: design, view, level, the tracked people and the animation.
 
-With Firebase set up the two views can be on different computers. Without it, they still connect when both windows are on the same computer (the usual setup: laptop with the projector as its second screen).
+Best setup: both windows on the same computer (the laptop, with the projector as its second screen). They then talk to each other directly, every frame, with no internet in between, so the projection never lags. This happens automatically; the projection badge says "same computer, no lag". With Firebase set up the projection can also run on a different computer, but then it updates over the internet (~15 times a second, smoothed) and trails slightly. Add `&sync=local` to both URLs to skip Firebase entirely.
+
+To run it without GitHub at all: in Terminal, `cd` into the seen-booth-app folder, run `python3 -m http.server 8000`, then open http://localhost:8000/exterior.html (controls) and click **Projection view**.
 A car photo uploaded with "Use my car photo" stays on the laptop; the projection keeps the built-in car photos.
+
+### Scripted scenarios (same street as participant driving)
+Scripted runs now use the participant city: two-way street, your lane with the bike lane and parked cars on the RIGHT, oncoming lane on the left. The car follows the same road and turn logic as the wheel, driven by the script.
+- Alongside: cyclist overtakes in the right bike lane.
+- Right turn · no reaction: indicator on, cyclist comes up on the right, the driver steers into the turn; Seen goes Caution, then Urgent and holds the lane (the car misses the turn).
+- Right turn · driver slows: same, but the driver brakes at Caution, lets the cyclist pass, then turns.
+- Steps out: a pedestrian steps out from between the parked cars on the right (Urgent → automatic braking).
+- Waiting · car yields: pedestrian waits at the right curb, the car stops, they cross.
+- Cyclist + pedestrian, Car passing left · cyclist right, Level explorer.
+
+### Cluster view A/B: 2D vs 3D (V4)
+Wizard → Conditions → **Cluster view**: *2D · top view* (default) or *3D · perspective (V4)*, the team's Resonance V4 cluster (`js/cluster3d.js`, images in `img/v4/`). Both views run on the same logic: same road users, levels, relevance rule, automatic braking and turn hold. Only the styling differs. **Cluster icons** (on / colour only) applies to both views.
+In 3D: emergency braking = red pulsing front rings + brake lights; Seen holding back the accelerator at Caution = amber rings; turn hold = dashed amber lane line; a cyclist on the right at Danger/Imminent tints the right lane amber/red. Symbols appear from Danger for every road user (cars included); none at Detected. Emergency braking is red in both views.
+
+### Exterior simulator: thickness per view, receding side light
+Design panel → Light: **Thickness · side / front / back / top view**, one slider per view, so switching views keeps the light in proportion to the car (older saved variations carry their single thickness into every view). Placement → **Back view · side light at the front**: in the overtaking view the light along the side of the car thins toward the front of the car (40% by default; 100% = no taper). On the photo car, the light now scales with the car, so in the animated front and back approaches it grows as the car comes closer instead of keeping a minimum thickness.

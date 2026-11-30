@@ -39,7 +39,7 @@ function v4symbol(ctx,x,y,kind,A,L,veh,t){ if(A<=.01) return;
 function drawPanelV4(){
   const {ctx,w,h}=fit(panelCv), c=S.car, t=S.t, fs=S.failsafe, A=panelAnim.v4||(panelAnim.v4={u:{},SO:0,K:0,Ks:0,t0:0,dir:1,SC:[251,164,86],wA:0,wR:0,last:t});
   const dt=Math.max(0,Math.min(.1,t-A.last)); A.last=t; const rate=r=>1-Math.exp(-Math.max(dt,1/60)*r), ok=im=>im.complete&&im.naturalWidth;
-  ctx.setTransform(1,0,0,1,0,0); ctx.fillStyle='#000'; ctx.fillRect(0,0,w,h);
+  ctx.fillStyle='#000'; ctx.fillRect(0,0,w,h);
   const k=Math.min(w/V4.W,h/V4.H); ctx.save(); ctx.translate((w-V4.W*k)/2,(h-V4.H*k)/2); ctx.scale(k,k);
   // ---- car actions: braking = automatic emergency braking, slowing down = Seen holding back the accelerator, lane assist = turn hold ----
   const brake=!!fs, slow=!fs && !!S.pedalPush, tb=S.turnBlock, lane=!!(tb && t-tb.t<2.6); if(lane) A.dir=tb.dir<0?-1:1;

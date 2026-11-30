@@ -95,7 +95,7 @@ function frame(now){
   advanceSim();
   drawWindscreen($('pvWs'), 900);
   drawMirrorScreen($('pvL'), 'L', 320); drawClusterScreen($('pvD')); drawMirrorScreen($('pvR'), 'R', 320);
-  drawTop();
+
   $('clock').textContent = S.t.toFixed(1) + ' s';
   if (CS.drive === 'live') $('runState').textContent = CS.paused ? 'Paused' : (S.started ? 'Driving' : 'Waiting for the accelerator');
   if (now - lastUi > 200) { lastUi = now; const st = conceptState(); const ov = currentOverride();

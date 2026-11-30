@@ -8,15 +8,19 @@
   --sans:"Manrope",system-ui,-apple-system,"Segoe UI",sans-serif; color-scheme:dark }
 *{box-sizing:border-box} [hidden]{display:none!important}
 html,body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--sans);font-size:14px}
+body{height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden}
 header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:10px 16px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5}
 h1{margin:0;font-size:18px;letter-spacing:-.02em} h1 b{color:var(--seen)}
 .chip{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:4px 10px;border-radius:999px;background:var(--tile2);border:1px solid var(--line2);color:var(--muted)}
 .chip i{width:8px;height:8px;border-radius:50%;background:#555} .chip.on{color:var(--fg)} .chip.on i{background:var(--ok);box-shadow:0 0 6px var(--ok)}
 .chip.warn{color:var(--warn)}
 .sp{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}
-main{display:grid;grid-template-columns:360px minmax(0,1fr);gap:14px;padding:14px 16px}
-@media (max-width:1000px){ main{grid-template-columns:1fr} }
-.col{display:flex;flex-direction:column;gap:12px;min-width:0}
+/* two panes that scroll on their own: controls (left, cards in two columns) and the live previews (right, always in view) */
+main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:14px;padding:12px 16px 0}
+.col{display:flex;flex-direction:column;gap:12px;min-width:0;overflow-y:auto;overscroll-behavior:contain;padding-bottom:16px;scrollbar-width:thin}
+.col.ctl{display:block} .ctlcols{column-count:2;column-gap:12px} .ctlcols>.card{break-inside:avoid;margin-bottom:12px}
+@media (max-width:1250px){ main{grid-template-columns:minmax(330px,.8fr) minmax(0,1fr)} .ctlcols{column-count:1} }
+@media (max-width:900px){ body{height:auto;overflow:visible} main{grid-template-columns:1fr} .col{overflow:visible} }
 .card{background:var(--tile);border:1px solid var(--line);border-radius:16px;padding:12px 14px;display:flex;flex-direction:column;gap:8px}
 .lab{font-size:10.5px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);font-weight:700}
 .row{display:flex;flex-wrap:wrap;gap:6px}
@@ -34,9 +38,7 @@ input[type=range]{accent-color:var(--seen);width:100%}
 .pv canvas{display:block;width:100%;height:100%}
 .pv span{position:absolute;left:8px;top:6px;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;font-weight:700;color:#fff;background:rgba(0,0,0,.55);padding:2px 7px;border-radius:6px}
 .pv.ws{aspect-ratio:21/8} .pv.mi{aspect-ratio:330/290} .pv.da{aspect-ratio:2576/1080;align-self:center}
-.lower{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:12px}
-@media (max-width:1300px){ .lower{grid-template-columns:1fr} }
-.pv.top{aspect-ratio:16/10}
+.lower{display:grid;grid-template-columns:1fr;gap:12px}
 table{width:100%;border-collapse:collapse;font-size:12.5px} td,th{padding:5px 6px;border-bottom:1px solid var(--line);text-align:left} th{color:var(--muted);font-weight:600;font-size:11px}
 .lvl{padding:1px 7px;border-radius:999px;border:1px solid var(--line2);font-size:11px} .lvl.l1{border-color:#7A4FA8} .lvl.l2{background:#3A2257} .lvl.l3{background:var(--seen)} .lvl.l4{background:#E5322D}
 ol#log{margin:0;padding-left:0;list-style:none;font-size:12px;color:#C9C9D4;max-height:180px;overflow:auto;display:flex;flex-direction:column;gap:3px}
@@ -57,7 +59,7 @@ kbd{font:inherit;font-size:11px;padding:1px 5px;border:1px solid var(--line2);bo
   <div class="sp" id="devs"></div>
 </header>
 <main>
-  <div class="col">
+  <div class="col ctl"><div class="ctlcols">
     <section class="card">
       <span class="lab">Run</span>
       <div class="clock"><b id="clock">0.0 s</b><span id="runState">Ready</span></div>
@@ -130,7 +132,7 @@ kbd{font:inherit;font-size:11px;padding:1px 5px;border:1px solid var(--line2);bo
       <div class="links" id="links"></div>
       <p class="hint">Open each link on its device, tap the screen, done. Every screen in this room follows this console.</p>
     </section>
-  </div>
+  </div></div>
   <div class="col">
     <div class="pv ws"><canvas id="pvWs"></canvas><span>Monitor · windscreen</span></div>
     <div class="prev">
@@ -139,7 +141,6 @@ kbd{font:inherit;font-size:11px;padding:1px 5px;border:1px solid var(--line2);bo
       <div class="pv mi"><canvas id="pvR"></canvas><span>iPad · mirror R</span></div>
     </div>
     <div class="lower">
-      <div class="pv top"><canvas id="top"></canvas><span>Top view · wizard only</span></div>
       <section class="card">
         <span class="lab">Seen logic</span>
         <table><thead><tr><th>User</th><th>Where</th><th>In path</th><th>Reacting</th><th>Level</th></tr></thead><tbody id="logic"></tbody></table>
@@ -149,6 +150,6 @@ kbd{font:inherit;font-size:11px;padding:1px 5px;border:1px solid var(--line2);bo
     </div>
   </div>
 </main>
-<script src="js/config.js?v=19"></script><script src="js/three-min.js?v=19"></script><script src="js/street3d.js?v=19"></script><script src="js/core.js?v=19"></script><script src="js/sync.js?v=19"></script><script src="js/live.js?v=19"></script><script src="js/cluster3d.js?v=19"></script><script src="js/views.js?v=19"></script>
-<script src="js/control.js?v=19"></script>
+<script src="js/config.js?v=20"></script><script src="js/three-min.js?v=20"></script><script src="js/street3d.js?v=20"></script><script src="js/core.js?v=20"></script><script src="js/sync.js?v=20"></script><script src="js/live.js?v=20"></script><script src="js/cluster3d.js?v=20"></script><script src="js/views.js?v=20"></script>
+<script src="js/control.js?v=20"></script>
 </body></html>

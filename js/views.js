@@ -120,7 +120,7 @@ function drawDashboard(cv, crop){ drawPanel();
 
 // ---------- instrument cluster (the Seen instrument panel, full screen) ----------
 function drawClusterScreen(cv){
-  const r = cv.getBoundingClientRect(); const ar = PANEL_W / PANEL_H; let pw = r.width, ph = pw / ar; if (ph > r.height) { ph = r.height; pw = ph * ar; }
+  const r = cv.getBoundingClientRect(); const ar = opts.cluster === '3d' ? 1950 / 807 : PANEL_W / PANEL_H; let pw = r.width, ph = pw / ar; if (ph > r.height) { ph = r.height; pw = ph * ar; }
   panelCv.dataset.w = Math.max(200, Math.round(pw)); panelCv.dataset.h = Math.max(84, Math.round(ph));
   drawPanel();
   const {ctx, w, h} = fit(cv); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, w, h);
