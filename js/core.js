@@ -478,76 +478,97 @@ const panelCv=document.getElementById('panel')||(()=>{ const c=document.createEl
 // that light up toward each detected road user and animate with the risk level, navigation + charge (right).
 const PANEL_W=2576, PANEL_H=1080, MONO='"JetBrains Mono","SF Mono",ui-monospace,Menlo,monospace';
 const PDOTS=(()=>{ const out=[], cx=1258, cy=590, rings=7; for(let i=0;i<rings;i++){ const r=205+i*21; const n=Math.round(2*Math.PI*r/25); for(let k=0;k<n;k++){ const a=k/n*Math.PI*2+(i%2)*Math.PI/n; out.push({i,a,x:cx+Math.sin(a)*r,y:cy-Math.cos(a)*r}); } } return {list:out,cx,cy,rings}; })();
-// ---------- instrument cluster · design "Seen cluster v2" (baseline / aware / caution / urgent / turn hold / auto slow) ----------
-// Dot field = Figma code layer "Cursor Reactive Concentric Circles": 4 rings of dots (58/64/71/78) that grow from 5.3 to 10.6
-// (in a 380 px field) near a "pointer". Here every road user is a pointer, placed around the car by its direction and pulled
-// toward the rings as it gets closer. The enlarged dots take the road user's level colour: white → purple → orange → red.
-const CL = {cx:1300, cy:520, k:248/186, rings:[[138,58],[154,64],[170,71],[186,78]]};
-CL.dots=(()=>{ const out=[]; CL.rings.forEach(([r,n])=>{ for(let i=0;i<n;i++){ const a=-Math.PI/2+i/n*Math.PI*2; out.push({x:CL.cx+Math.cos(a)*r*CL.k, y:CL.cy+Math.sin(a)*r*CL.k}); } }); return out; })();
-const LVCOL = [[255,255,255],[180,75,255],[255,154,46],[255,59,48],[255,59,48]];
-const smooth=(e0,e1,v)=>{ const t=Math.min(1,Math.max(0,(v-e0)/(e1-e0))); return t*t*(3-2*t); };
+// ---------- instrument cluster · "Instrument cluster" v3 (team artifact) ----------
+// Geometry in cqw like the source (1 cqw = 1% of the bezel width = 25.76 units); positions in % of the screen.
+// Dot field: 7 rings (r = .28 … .46 of the field, 58 dots per unit circumference). Every road user is a soft gaussian
+// "hot spot" on the rings: relevant cyclists/pedestrians colour it by level (1 purple · 2 amber · 3 red, blinking),
+// anything not relevant (and cars) stays white. Slowing down = arcs ahead + 50 sign; turn hold = lane-assist lines.
+const BZW=PANEL_W*0.93, CQ=BZW/100, BZ={x:(PANEL_W-BZW)/2,y:(PANEL_H-BZW*807/1950)/2,w:BZW,h:BZW*807/1950};   // inset so the bezel's outer glow shows
+const SCR={x:BZ.x+2*CQ,y:BZ.y+2*CQ,w:BZ.w-4*CQ,h:BZ.h-4*CQ}, SP=(px,py)=>[SCR.x+px*SCR.w, SCR.y+py*SCR.h];
+const DOTF={c:SP(.504,.5), w:.27*SCR.w, rings:[]}; for(let i=0;i<7;i++){ const r=.28+i*.03; DOTF.rings.push({r,n:Math.round(r*2*Math.PI*58)}); }
+const CPAL={1:[[0,150,125,190],[.5,150,70,235],[1,214,110,255],[1.35,244,200,255]], 2:[[0,150,125,190],[.5,235,160,30],[1,255,205,50],[1.35,255,240,160]],
+  3:[[0,150,125,190],[.5,225,40,45],[1,255,55,55],[1.35,255,150,130]], w:[[0,150,125,190],[1,240,240,245],[1.35,250,250,255]]};
+const CARIMG=new Image(); CARIMG.src='img/car-top.png';
+const HL_PATHS=['M22.9414 0.0224609C27.8655 0.262274 33.1416 2.00888 36.5342 5.72559C38.3573 7.72289 39.4253 10.2152 39.2646 12.9443C39.1002 15.741 37.5885 18.2388 35.5225 20.0723C31.5401 23.6057 25.8188 25.0159 20.5879 24.7588C19.2656 24.6937 18.0464 24.2968 17.1445 23.2891C16.8992 23.0129 16.6957 22.7022 16.542 22.3662C16.3652 21.9774 16.1854 21.3208 16.0713 20.8955C15.5758 19.0474 15.274 17.1528 15.1719 15.2422C15.1402 14.1531 15.1407 13.9068 15.1406 13.0449C15.2652 9.78935 15.821 6.83446 17.0117 3.78613C17.3853 2.82984 17.6988 1.92201 18.4805 1.23242C19.8389 0.0342373 21.2353 -0.0606359 22.9414 0.0224609ZM22.5947 2.29492C21.8286 2.26663 21.1305 2.21318 20.5273 2.77832C20.0445 3.23065 19.7987 3.9868 19.5625 4.59961C18.4556 7.47331 17.9851 10.1485 17.8604 13.2031L17.8594 13.3711C17.8586 13.9442 17.8711 14.5173 17.8975 15.0898L17.8906 15.2139C17.9939 16.6064 18.2596 19.1836 18.792 20.4736C18.9349 20.8209 19.1357 21.1408 19.3857 21.4209C19.9539 22.067 20.7588 22.4564 21.6182 22.501C22.4736 22.5485 23.4755 22.4577 24.3447 22.3623C29.5392 21.7919 36.1422 18.6571 36.5859 12.7471C36.7381 10.721 35.7676 8.58092 34.3975 7.0957C31.4332 3.88239 26.8665 2.46096 22.5947 2.29492Z',
+ 'M11.0249 18.7689C11.2884 18.7517 11.5328 18.8014 11.7632 18.9334C12.0504 19.1009 12.2589 19.3762 12.3424 19.6981C12.4293 20.0239 12.3809 20.3713 12.2082 20.6613C12.0686 20.8982 11.9328 20.9976 11.6883 21.1256C11.011 21.4797 10.3013 21.8086 9.61277 22.1419L5.49315 24.1318L3.00065 25.3375C2.60888 25.5277 1.82802 25.9331 1.43871 26.0377C1.10427 26.0454 0.812694 26.0163 0.531306 25.8125C0.257222 25.6152 0.0728924 25.3169 0.0190083 24.9837C-0.087471 24.3203 0.263297 23.8805 0.823219 23.6077C1.37559 23.3386 1.92766 23.0683 2.4812 22.8013L5.56744 21.3115L8.73135 19.7825C9.1898 19.5609 10.5794 18.8373 11.0249 18.7689Z',
+ 'M10.8914 7.56435C11.1975 7.53305 11.4246 7.53771 11.7109 7.68724C12.0058 7.84196 12.2272 8.1073 12.3266 8.42511C12.4304 8.76182 12.3903 9.12643 12.216 9.43261C12.0806 9.66828 11.9233 9.78848 11.684 9.91331C11.0229 10.2582 10.3268 10.58 9.65427 10.9041L5.73227 12.8005L3.0493 14.0985C2.69503 14.2703 1.87235 14.6938 1.52649 14.7954C1.24044 14.8472 0.966692 14.819 0.702549 14.691C0.38756 14.5348 0.151895 14.2547 0.0522581 13.9175C-0.119674 13.343 0.144315 12.7446 0.67263 12.4718C1.35376 12.1203 2.04471 11.7938 2.73532 11.4609L6.65898 9.56745L9.34622 8.26656C9.75287 8.06983 10.4942 7.6851 10.8914 7.56435Z',
+ 'M10.9182 1.88757C11.2057 1.8548 11.4613 1.88192 11.7216 2.01887C12.0123 2.17531 12.2301 2.43957 12.3281 2.75484C12.4325 3.09379 12.3895 3.46101 12.2097 3.76667C12.0824 3.98733 11.9288 4.11391 11.7053 4.23042C11.0494 4.57238 10.3597 4.89388 9.69366 5.21568L5.75831 7.11577L3.15617 8.37529C2.72043 8.58724 1.89704 9.02021 1.47343 9.13308C1.19489 9.17435 0.898192 9.13053 0.650435 8.9941C0.361836 8.8338 0.147404 8.56696 0.0529227 8.25065C-0.125453 7.63476 0.159433 7.05562 0.721564 6.77375C1.44381 6.41159 2.17122 6.06411 2.89868 5.7126L7.03392 3.71318L9.48555 2.52927C9.83488 2.36074 10.5801 1.97435 10.9182 1.88757Z',
+ 'M9.83865 13.5689C10.6261 13.2181 11.1548 12.7732 11.9766 13.4102L12.1102 13.5501L12.2247 13.7266C12.2647 13.807 12.3184 13.8889 12.316 13.9742L12.3605 14.0491L12.3942 14.2878C12.3873 14.4087 12.3801 14.5207 12.3683 14.6413L12.247 14.9384L12.1686 15.0633C12.033 15.2388 11.8742 15.3732 11.6754 15.472C11.0432 15.7865 10.4045 16.0906 9.76832 16.3972L6.04507 18.196L3.15444 19.5934C2.64408 19.8401 2.10594 20.115 1.57996 20.324C1.36485 20.3992 1.12213 20.3746 0.906716 20.313C-0.0349668 20.0997 -0.322216 18.6391 0.494853 18.1377C1.19574 17.7074 2.10791 17.3122 2.85489 16.9517L7.84313 14.5456L8.00153 14.4603L8.21531 14.3624L8.34521 14.3004L9.27943 13.8478L9.41749 13.7834L9.65278 13.6677C9.71093 13.6413 9.78114 13.5999 9.83865 13.5689Z'];
+let HL2D=null, ARC2D=null, SIG2D=null;
+const sstep=(a,b,x)=>{ x=Math.max(0,Math.min(1,(x-a)/(b-a))); return x*x*(3-2*x); };
+function cpal(st,m){ let i=1; while(i<st.length-1&&m>st[i][0]) i++; const a=st[i-1], b=st[i], f=Math.max(0,Math.min(1,(m-a[0])/(b[0]-a[0]))); return [a[1]+(b[1]-a[1])*f,a[2]+(b[2]-a[2])*f,a[3]+(b[3]-a[3])*f]; }
+function ellRect(ctx,x,y,w,h,rx,ry){ ctx.beginPath(); ctx.moveTo(x+rx,y); ctx.lineTo(x+w-rx,y); ctx.ellipse(x+w-rx,y+ry,rx,ry,0,-Math.PI/2,0); ctx.lineTo(x+w,y+h-ry); ctx.ellipse(x+w-rx,y+h-ry,rx,ry,0,0,Math.PI/2);
+  ctx.lineTo(x+rx,y+h); ctx.ellipse(x+rx,y+h-ry,rx,ry,0,Math.PI/2,Math.PI); ctx.lineTo(x,y+ry); ctx.ellipse(x+rx,y+ry,rx,ry,0,Math.PI,Math.PI*1.5); ctx.closePath(); }
 function drawPanel(){
-  const {ctx,w,h}=fit(panelCv), c=S.car, t=S.t, fs=S.failsafe, kmh=Math.round(c.v*3.6);
+  const {ctx,w,h}=fit(panelCv), c=S.car, t=S.t, fs=S.failsafe, A=panelAnim;
+  if(!HL2D){ HL2D=HL_PATHS.map(d=>new Path2D(d)); ARC2D=[new Path2D('M116.079 63.8583C116.079 37.1874 90.8771 15.5664 59.7893 15.5664C28.7016 15.5664 3.5 37.1874 3.5 63.8583'), new Path2D('M116.079 30.0453C106.44 13.2194 84.8626 1.5 59.7899 1.5C34.7172 1.5 13.1396 13.2194 3.5011 30.0453')];
+    SIG2D={L:new Path2D('M25 5H12V1L1 10l11 9v-4h13z'), R:new Path2D('M1 5h13V1l11 9-11 9v-4H1z')}; }
   ctx.clearRect(0,0,w,h); const k=Math.min(w/PANEL_W,h/PANEL_H); ctx.save(); ctx.translate((w-PANEL_W*k)/2,(h-PANEL_H*k)/2); ctx.scale(k,k);
-  // ---- screen: dark violet glass inside a rounded bezel (no outer glow) ----
-  const screen=()=>{ ctx.beginPath(); ctx.moveTo(300,150); ctx.bezierCurveTo(900,118,1700,118,2276,150); ctx.bezierCurveTo(2470,170,2530,330,2516,520); ctx.bezierCurveTo(2500,760,2440,900,2250,925);
-    ctx.bezierCurveTo(1700,950,880,950,326,925); ctx.bezierCurveTo(136,900,76,760,60,520); ctx.bezierCurveTo(46,330,106,170,300,150); ctx.closePath(); };
-  ctx.fillStyle='#08070B'; ctx.fillRect(0,0,PANEL_W,PANEL_H);
-  screen(); const bg=ctx.createRadialGradient(1300,520,80,1300,560,1300); bg.addColorStop(0,'#1C1626'); bg.addColorStop(0.55,'#141019'); bg.addColorStop(1,'#0C0A10'); ctx.fillStyle=bg; ctx.fill();
-  ctx.strokeStyle='#2A2533'; ctx.lineWidth=10; ctx.stroke();
-  // side wedges (subtle darker panels behind speed and charge)
-  ctx.fillStyle='rgba(0,0,0,.22)'; [[1,0],[-1,PANEL_W]].forEach(([d,o])=>{ ctx.beginPath(); ctx.moveTo(o+d*230,325); ctx.lineTo(o+d*380,335); ctx.lineTo(o+d*260,565); ctx.lineTo(o+d*380,800); ctx.lineTo(o+d*230,830); ctx.lineTo(o+d*120,565); ctx.closePath(); ctx.fill(); });
-  // ---- road users → pointers + smoothed level colour ----
-  if(!panelAnim.u) panelAnim.u={};
-  const ptrs=[], seen=[];
-  S.users.forEach(u=>{ if(!u.info||!u.info.r) return; const r=u.info.r, d=Math.hypot(r.rx,r.ry), ang=Math.atan2(r.rx,r.ry);
-    // only road users relevant to the driver's next move get colour and an icon; merely nearby ones stay white
-    const relevant = u.kind!=='car' && ((fs&&fs.u===u) || u.info.inPath || (u.level||0)>=2);
-    let lv=(fs&&fs.u===u)?4:(relevant?(u.level||0):0); const a=panelAnim.u[u.id]||(panelAnim.u[u.id]={lv:0,v:0}); a.lv+=(lv-a.lv)*0.12; a.v+=((lv>=1?1:0)-a.v)*0.12;
-    const rp=(Math.max(150,216+(d-4)*8)); ptrs.push({x:CL.cx+Math.sin(ang)*rp, y:CL.cy-Math.cos(ang)*rp, lv:a.lv});
-    if(u.kind!=='car' && a.v>0.02) seen.push({u,ang,v:a.v,lv}); });
+  const FONTI='"Inter","Helvetica Neue",Arial,sans-serif';
+  // ---- bezel + screen ----
+  ctx.fillStyle='#0b0713'; ctx.fillRect(0,0,PANEL_W,PANEL_H);
+  // bezel: purple outer glow (0 0 6cqw rgba(160,60,255,.35)), 0.3cqw ring #2b2338, inner glow along the bottom (inset 0 -.4cqw 1cqw rgba(190,90,255,.5))
+  ctx.save(); ellRect(ctx,BZ.x,BZ.y,BZ.w,BZ.h,9*CQ,6*CQ); ctx.shadowColor='rgba(160,60,255,.35)'; ctx.shadowBlur=6*CQ; ctx.fillStyle='#050308'; ctx.fill(); ctx.fill(); ctx.restore();
+  ellRect(ctx,BZ.x-0.15*CQ,BZ.y-0.15*CQ,BZ.w+0.3*CQ,BZ.h+0.3*CQ,9.15*CQ,6.15*CQ); ctx.strokeStyle='#2b2338'; ctx.lineWidth=0.3*CQ; ctx.stroke();
+  ctx.save(); ellRect(ctx,BZ.x,BZ.y,BZ.w,BZ.h,9*CQ,6*CQ); ctx.clip(); ctx.beginPath(); ctx.rect(BZ.x-4*CQ,BZ.y-4*CQ,BZ.w+8*CQ,BZ.h+8*CQ); ellRect(ctx,BZ.x,BZ.y,BZ.w,BZ.h,9*CQ,6*CQ);
+  ctx.shadowColor='rgba(190,90,255,.5)'; ctx.shadowBlur=1*CQ; ctx.shadowOffsetY=-0.4*CQ; ctx.fillStyle='#000'; ctx.fill('evenodd'); ctx.restore();
+  ctx.save(); ellRect(ctx,SCR.x,SCR.y,SCR.w,SCR.h,8*CQ,5*CQ); ctx.clip();
+  ctx.save(); ctx.translate(SCR.x+SCR.w/2,SCR.y+SCR.h/2); ctx.scale(1,SCR.h/SCR.w); const bg=ctx.createRadialGradient(0,0,0,0,0,SCR.w*0.62);
+  bg.addColorStop(0,'#1d1233'); bg.addColorStop(0.55,'#120a20'); bg.addColorStop(1,'#0a0614'); ctx.fillStyle=bg; ctx.fillRect(-SCR.w,-SCR.w,SCR.w*2,SCR.w*2); ctx.restore();
+  // side panels
+  ctx.fillStyle='rgba(10,6,18,.7)'; const py0=SCR.y+.14*SCR.h, ph=.66*SCR.h, pw=.12*SCR.w;
+  [[SCR.x+.02*SCR.w,[[.6,0],[1,.15],[1,.85],[.6,1],[0,.5]]],[SCR.x+SCR.w-.02*SCR.w-pw,[[.4,0],[0,.15],[0,.85],[.4,1],[1,.5]]]].forEach(([x0,pts])=>{ ctx.beginPath(); pts.forEach(([a,b],i)=>i?ctx.lineTo(x0+a*pw,py0+b*ph):ctx.moveTo(x0+a*pw,py0+b*ph)); ctx.closePath(); ctx.fill(); });
+  // ---- mode animations (slowing down = automatic braking; lane assist = turn hold) ----
+  const slow=!!fs, tb=S.turnBlock, lane=!!(tb && t-tb.t<2.6), dir=lane?(tb.dir<0?-1:1):(A.dir||-1); A.dir=dir;
+  const ease=x=>1-Math.pow(1-x,3); if(slow&&!A.slowOn) A.t0=t; if(lane&&!A.laneOn) A.t1=t; A.slowOn=slow; A.laneOn=lane;
+  const pulse=(t0,P)=>{ const u=((t-(t0||0))%P)/P; return u<.3?ease(u/.3):Math.pow(1-(u-.3)/.7,2); };
+  A.K=(A.K||0)+((lane?pulse(A.t1,3.6):0)-(A.K||0))*(lane?.25:.08); A.Ks=(A.Ks||0)+((slow?pulse(A.t0,2):0)-(A.Ks||0))*(slow?.25:.08);
+  A.sl=(A.sl||0)+((slow?1:0)-(A.sl||0))*0.08;
   // ---- dot field ----
-  const s0=5.27754*CL.k, s1=10.5551*CL.k;
-  CL.dots.forEach(d=>{ let best=0, col=LVCOL[0];
-    ptrs.forEach(p=>{ const q=1-smooth(22*CL.k,92*CL.k,Math.hypot(p.x-d.x,p.y-d.y)); if(q>best){ best=q; const L=p.lv, i=Math.min(3,Math.floor(L)), f=Math.min(1,L-i), A=LVCOL[i], B=LVCOL[Math.min(4,i+1)]; col=[0,1,2].map(j=>A[j]+(B[j]-A[j])*f); } });
-    const size=s0+(s1-s0)*best, base=[150,146,160], cc=[0,1,2].map(j=>Math.round(base[j]+(col[j]-base[j])*best)), al=0.42+0.58*best;
-    ctx.fillStyle=`rgba(${cc[0]},${cc[1]},${cc[2]},${al})`; ctx.beginPath(); ctx.arc(d.x,d.y,size/2,0,7); ctx.fill(); });
-  // ---- turn hold: lane lines either side of the car ----
-  const tb=S.turnBlock, holdOn=tb && t-tb.t<2.6;
-  if(holdOn){ const a=Math.min(1,(2.6-(t-tb.t))*3); ctx.save(); ctx.globalAlpha=a; ctx.fillStyle='#E9E7EE'; [1203,1397].forEach(x=>[395,490,585].forEach(y=>{ rr(ctx,x-3.5,y,7,66,3.5); ctx.fill(); })); ctx.restore(); }
-  // ---- automatic slowing: orange arcs pulsing ahead of the car ----
-  if(!panelAnim.slow) panelAnim.slow=0; panelAnim.slow+=((fs?1:0)-panelAnim.slow)*0.12;
-  if(panelAnim.slow>0.02){ ctx.save(); ctx.lineCap='round'; for(let i=0;i<2;i++){ const p=((t*1.4)+i*0.5)%1, R=62+p*40, a=panelAnim.slow*(1-p*0.7);
-      const g=ctx.createLinearGradient(CL.cx-R,0,CL.cx+R,0); g.addColorStop(0,'rgba(232,150,42,0)'); g.addColorStop(0.5,`rgba(240,160,50,${a})`); g.addColorStop(1,'rgba(232,150,42,0)');
-      ctx.strokeStyle=g; ctx.lineWidth=11; ctx.beginPath(); ctx.arc(CL.cx,CL.cy-55,R,-Math.PI/2-0.95,-Math.PI/2+0.95); ctx.stroke(); } ctx.restore(); }
-  // ---- the car (top view) ----
-  topCar(ctx,CL.cx,CL.cy+3,1);
-  // ---- bubbles: road users Seen is tracking (purple) ----
-  seen.forEach(s=>{ const R=32, rad=212, bx=CL.cx+Math.sin(s.ang)*rad, by=CL.cy-Math.cos(s.ang)*rad; ctx.save(); ctx.globalAlpha=s.v;
-    const g=ctx.createRadialGradient(bx-8,by-10,4,bx,by,R); g.addColorStop(0,'#B23BEA'); g.addColorStop(1,'#7D1FB5'); ctx.fillStyle=g; ctx.shadowColor='rgba(180,75,255,.6)'; ctx.shadowBlur=14; ctx.beginPath(); ctx.arc(bx,by,R,0,7); ctx.fill(); ctx.shadowBlur=0;
-    ctx.strokeStyle='rgba(230,190,255,.55)'; ctx.lineWidth=2; ctx.stroke(); glyph(ctx,bx,by+1,R*0.5,s.u.kind,'#FFFFFF'); ctx.restore(); });
+  if(!A.u) A.u={};
+  const objs=[], blink=.3+.7*(.5+.5*Math.sin(t*7.5));
+  S.users.forEach(u=>{ if(!u.info||!u.info.r) return; const r=u.info.r, d=Math.hypot(r.rx,r.ry), ang=Math.atan2(r.rx,r.ry), isCar=u.kind==='car';
+    const relevant=!isCar && ((fs&&fs.u===u) || u.info.inPath || (u.level||0)>=2), L=(fs&&fs.u===u)?3:Math.max(1,Math.min(3,u.level||1));
+    const st=A.u[u.id]||(A.u[u.id]={e:0}); st.e+=((1-sstep(5,32,d))-st.e)*0.12; if(st.e<0.01) return;
+    const R=isCar?.37:.31; objs.push({x:Math.sin(ang)*R, y:-Math.cos(ang)*R, s:isCar?.26:.15, pk:isCar?1:1.35, e:st.e*(relevant&&L===3?blink:1), p:relevant?CPAL[L]:CPAL.w}); });
+  const W=DOTF.w, dr0=W*.0042; let glow=false;
+  DOTF.rings.forEach(R=>{ for(let j=0;j<R.n;j++){ const a=j/R.n*6.2832, px=Math.cos(a)*R.r, py=Math.sin(a)*R.r; let m=0, pp=null;
+      for(const o of objs){ const dx=px-o.x, dy=py-o.y, v=o.e*o.pk*Math.exp(-(dx*dx+dy*dy)/(2*o.s*o.s)); if(v>m){ m=v; pp=o.p; } }
+      let col=[150,125,190], al=.42, sz=1; if(m>=.01&&pp){ col=cpal(pp,m); al=Math.min(1,.42+.58*m); sz=1+.8*sstep(.72,1,m)+.6*sstep(1,1.35,m); }
+      if(sz>1.02){ const gc=pp[pp.length-2]; ctx.shadowColor=`rgba(${gc[1]},${gc[2]},${gc[3]},.85)`; ctx.shadowBlur=W*.015; glow=true; } else if(glow){ ctx.shadowBlur=0; glow=false; }
+      ctx.beginPath(); ctx.arc(DOTF.c[0]+px*W, DOTF.c[1]+py*W, dr0*sz, 0, 6.283); ctx.fillStyle=`rgba(${col[0]|0},${col[1]|0},${col[2]|0},${al.toFixed(2)})`; ctx.fill(); } });
+  ctx.shadowBlur=0;
+  // ---- car (nudged by lane assist) ----
+  const cw=5.2*CQ, chh=CARIMG.naturalWidth?cw*CARIMG.naturalHeight/CARIMG.naturalWidth:cw*190/101, ccx=DOTF.c[0]+dir*A.K*.3*CQ;
+  ctx.save(); ctx.shadowColor='rgba(0,0,0,.8)'; ctx.shadowBlur=1.2*CQ; if(CARIMG.complete&&CARIMG.naturalWidth) ctx.drawImage(CARIMG,ccx-cw/2,DOTF.c[1]-chh/2,cw,chh); ctx.restore();
+  // ---- slowing down: arcs ahead ----
+  const ao=slow?.3+.7*A.Ks:A.Ks; if(ao>0.01){ const aw=6.15*CQ, sc=aw/120, ac=SP(.504,.376); ctx.save(); ctx.globalAlpha=ao; ctx.translate(ac[0]-aw/2, ac[1]-64*sc/2-(1-A.Ks)*1.4*CQ); ctx.scale(sc,sc);
+    ctx.shadowColor='rgba(241,168,59,.5)'; ctx.shadowBlur=.3*CQ; [[ARC2D[0],7,15.6,106],[ARC2D[1],3,1.5,89]].forEach(([pth,lw,gy,gr])=>{ const g=ctx.createRadialGradient(59.8,gy,0,59.8,gy,gr*0.75); g.addColorStop(0,'#F1A83B'); g.addColorStop(1,'rgba(241,168,59,0)'); ctx.strokeStyle=g; ctx.lineWidth=lw; ctx.stroke(pth); }); ctx.restore(); }
+  // ---- lane assist lines (turn hold), on the side of the blocked turn ----
+  const lop=lane?.3+.7*A.K:A.K; if(lop>0.01){ const lh=8*CQ, cy=SCR.y+.5*SCR.h; ctx.save(); ctx.globalAlpha=lop; ctx.shadowColor='rgba(255,165,48,.55)'; ctx.shadowBlur=.3*CQ;
+    const g=ctx.createLinearGradient(0,cy-lh/2,0,cy+lh/2); g.addColorStop(0,'rgba(255,165,48,0)'); g.addColorStop(.28,'#ffa530'); g.addColorStop(.72,'#ffa530'); g.addColorStop(1,'rgba(255,165,48,0)'); ctx.fillStyle=g;
+    (dir<0?[[-3.7,.14],[-3.03,.22]]:[[2.67,.22],[3.33,.14]]).forEach(([xo,lw])=>{ const x=DOTF.c[0]+xo*CQ; rr(ctx,x-lw*CQ/2,cy-lh/2,lw*CQ,lh,CQ); ctx.fill(); }); ctx.restore(); }
   // ---- top row: headlights + indicators ----
-  const lights=opts.env==='night'||opts.env==='rain';
-  if(lights){ ctx.save(); ctx.strokeStyle='#6BE03C'; ctx.lineWidth=5; ctx.lineCap='round'; ctx.beginPath(); ctx.moveTo(805,214); ctx.bezierCurveTo(840,214,840,256,805,256); ctx.closePath(); ctx.stroke();
-    [218,229,240,251].forEach((y,i)=>{ ctx.beginPath(); ctx.moveTo(778,y+i*0.5); ctx.lineTo(796,y-3+i*0.5); ctx.stroke(); }); ctx.restore(); }
-  const blink=Math.floor(c.blink*2.4)%2===0;
-  [['L',1018],['R',1555]].forEach(([sd,x])=>{ const d=sd==='L'?-1:1, on=c.sig===sd&&blink; ctx.save(); ctx.translate(x,232); ctx.scale(d,1);
-    ctx.beginPath(); ctx.moveTo(28,0); ctx.lineTo(4,-22); ctx.lineTo(4,-10); ctx.lineTo(-28,-10); ctx.lineTo(-28,10); ctx.lineTo(4,10); ctx.lineTo(4,22); ctx.closePath();
-    if(on){ ctx.fillStyle='#35D07F'; ctx.shadowColor='#35D07F'; ctx.shadowBlur=16; ctx.fill(); } else { ctx.strokeStyle='#8C8A94'; ctx.lineWidth=4; ctx.lineJoin='round'; ctx.stroke(); } ctx.restore(); });
-  // ---- left: speed with limit gauge ----
-  ctx.textAlign='center'; ctx.fillStyle='#CFCDD4'; ctx.font=`500 150px ${FONT}`; ctx.fillText(kmh,430,552); ctx.fillStyle='#A9A7B0'; ctx.font=`400 40px ${FONT}`; ctx.fillText('km/h',430,614);
-  const gy=v=>650-Math.min(84,v)*3.56; ctx.fillStyle='#4A4752'; rr(ctx,274,352,7,298,3.5); ctx.fill(); ctx.fillStyle='#F2F1F5'; rr(ctx,274,gy(kmh),7,650-gy(kmh),3.5); ctx.fill();
-  ctx.fillStyle='#fff'; ctx.beginPath(); ctx.arc(277,gy(50),22,0,7); ctx.fill(); ctx.strokeStyle='#D9342B'; ctx.lineWidth=6; ctx.stroke(); ctx.fillStyle='#111'; ctx.font=`700 19px ${FONT}`; ctx.fillText('50',277,gy(50)+7);
-  // ---- right: charge ----
-  const soc=78, range=Math.round(215-Math.max(0,S.t)*0.004);
-  ctx.textAlign='right'; ctx.fillStyle='#CFCDD4'; ctx.font=`500 150px ${FONT}`; ctx.fillText(soc,2160,552); ctx.textAlign='left'; ctx.font=`500 56px ${FONT}`; ctx.fillText('%',2162,552);
-  ctx.textAlign='center'; ctx.fillStyle='#A9A7B0'; ctx.font=`400 40px ${FONT}`; ctx.fillText(range+'km',2106,614);
-  for(let i=0;i<8;i++){ const y=612-i*24; ctx.fillStyle=i<Math.round(soc/100*8)?'#F2F1F5':'#4A4752'; ctx.fillRect(2266,y,9,17); }
-  // ---- bottom: clock, gear, temperature ----
-  const now=new Date(); ctx.fillStyle='#E9E7EE'; ctx.font=`500 38px ${FONT}`; ctx.textAlign='center'; ctx.fillText(String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0'),557,870);
-  ctx.fillText(opts.env==='rain'?'14°C':opts.env==='night'?'16°C':'22°C',2133,870);
-  ctx.font=`600 34px ${FONT}`; ['P','N','R','D'].forEach((g,i)=>{ ctx.fillStyle=g==='D'?'#B44BFF':'#A9A7B0'; ctx.fillText(g,1225+i*50,874); });
-  ctx.restore();
+  if(opts.env==='night'||opts.env==='rain'){ const hw=2.1*CQ, sc=hw/40, hc=SP(.306,.12); ctx.save(); ctx.translate(hc[0]-hw/2,hc[1]-27*sc/2); ctx.scale(sc,sc); ctx.fillStyle='#73FF00'; ctx.shadowColor='#5dff2a'; ctx.shadowBlur=.5*CQ/sc; HL2D.forEach(p=>ctx.fill(p)); ctx.restore(); }
+  const on=Math.floor(c.blink/0.4)%2===0;
+  [['L',.395],['R',.604]].forEach(([sd,px])=>{ const sw=2.6*CQ, sc=sw/26, q=SP(px,.12), lit=c.sig===sd&&on; ctx.save(); ctx.translate(q[0]-sw/2,q[1]-20*sc/2); ctx.scale(sc,sc); ctx.lineJoin='round'; ctx.lineWidth=2.2;
+    if(lit){ ctx.fillStyle='rgba(93,255,42,.25)'; ctx.fill(SIG2D[sd]); ctx.strokeStyle='#5dff2a'; ctx.shadowColor='#5dff2a'; ctx.shadowBlur=.6*CQ/sc; } else ctx.strokeStyle='#4d4858'; ctx.stroke(SIG2D[sd]); ctx.restore(); });
+  // ---- speed (moves down when the 50 sign appears) ----
+  const kmh=Math.round(c.v*3.6), sp=SP(.167,.51+.017*A.sl); ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.fillStyle='#d4d2d8'; ctx.font=`500 ${6.3*CQ}px ${FONTI}`; ctx.fillText(kmh,sp[0],sp[1]-0.55*CQ*2); ctx.fillStyle='#a6a2b0'; ctx.font=`400 ${1.5*CQ}px ${FONTI}`; ctx.fillText('km/h',sp[0],sp[1]+3.35*CQ);
+  if(A.sl>0.02){ const lc=SP(.167,.393), sc2=.4+.6*Math.min(1,A.sl*1.15), rr2=1.75*CQ/2*sc2; ctx.save(); ctx.globalAlpha=Math.min(1,A.sl*1.4); ctx.fillStyle='#fff'; ctx.beginPath(); ctx.arc(lc[0],lc[1],rr2*17.5/20,0,7); ctx.fill();
+    ctx.strokeStyle='#e0342c'; ctx.lineWidth=rr2*5/20; ctx.stroke(); ctx.fillStyle='#1a1a1a'; ctx.font=`700 ${rr2*16/20}px Arial,sans-serif`; ctx.fillText('50',lc[0],lc[1]+rr2*0.06); ctx.restore(); }
+  // ---- battery ----
+  const bat=Math.round(78-(t/60)*0.5), bp=SP(.816,.51); ctx.font=`500 ${6.3*CQ}px ${FONTI}`; const nw=ctx.measureText(bat).width; ctx.font=`400 ${2*CQ}px ${FONTI}`; const pw2=ctx.measureText('%').width;
+  ctx.textAlign='left'; ctx.fillStyle='#d4d2d8'; ctx.font=`500 ${6.3*CQ}px ${FONTI}`; const x0=bp[0]-(nw+pw2+.2*CQ)/2; ctx.fillText(bat,x0,bp[1]-1.1*CQ);
+  ctx.fillStyle='#6f6a7a'; ctx.font=`400 ${2*CQ}px ${FONTI}`; ctx.fillText('%',x0+nw+.2*CQ,bp[1]-0.2*CQ);
+  ctx.textAlign='center'; ctx.fillStyle='#a6a2b0'; ctx.font=`400 ${1.5*CQ}px ${FONTI}`; ctx.fillText(Math.round(215*(bat/78))+'km',bp[0],bp[1]+3.35*CQ);
+  // ---- bottom: clock, gears, temperature ----
+  const now=new Date(), cl=SP(.16,.94), gp=SP(.504,.94), tp=SP(.88,.94); ctx.font=`400 ${1.7*CQ}px ${FONTI}`; ctx.fillStyle='#fff'; ctx.fillText(String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0'),cl[0],cl[1]);
+  ctx.fillStyle='#cfcdd4'; ctx.fillText(opts.env==='rain'?'14°C':opts.env==='night'?'16°C':'22°C',tp[0],tp[1]);
+  ctx.font=`600 ${1.7*CQ}px ${FONTI}`; ['P','N','R','D'].forEach((g,i)=>{ const x=gp[0]+(i-1.5)*2.05*CQ; if(g==='D'){ ctx.fillStyle='#c24dff'; ctx.shadowColor='#c24dff'; ctx.shadowBlur=CQ; } else { ctx.fillStyle='#8a8496'; ctx.shadowBlur=0; } ctx.fillText(g,x,gp[1]); }); ctx.shadowBlur=0;
+  ctx.restore();   // screen clip
+  ctx.textBaseline='alphabetic'; ctx.restore();
 }
 // dark glossy car seen from above, nose up (design units: 1 = 120 × 230 px)
 function topCar(ctx,cx,cy,s){ ctx.save(); ctx.translate(cx,cy); ctx.scale(s,s);

@@ -17,7 +17,7 @@ function advanceSim(){
   const live = isLive(), host = live && !!window.__seenLiveHost;
   LIVEIN.on = host; LIVEHOST = host;
   if (live && !host) { followLive(); return; }
-  if (host) { readInputs(); hostAdvance(); return; }
+  if (host) { applyRemoteFlips(); readInputs(); autoFixPedals(1 / 60); hostAdvance(); return; }
   const target = simTarget();
   const key = live ? [SESSION.preset, SESSION.epoch, SESSION.rev, 'live'].join('|')
                    : [SESSION.preset, SESSION.epoch, SESSION.paused, SESSION.pausedAt, JSON.stringify(SESSION.overrides), JSON.stringify(SESSION.spawns), SESSION.rev].join('|');

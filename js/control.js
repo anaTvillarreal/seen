@@ -28,6 +28,7 @@ document.querySelectorAll('[data-lv]').forEach(b => b.onclick = () => force(+b.d
 document.querySelectorAll('[data-drive]').forEach(b => b.onclick = () => setDrive(b.dataset.drive));
 document.querySelectorAll('[data-route]').forEach(b => b.onclick = () => { CS.route = b.dataset.route; publish(); });
 document.querySelectorAll('[data-spawn]').forEach(b => b.onclick = () => spawn(b.dataset.spawn));
+document.querySelectorAll('[data-flip]').forEach(b => b.onclick = () => { const k = b.dataset.flip; CS.padFlip = Object.assign({gas:0, brake:0, steer:0}, CS.padFlip || {}); CS.padFlip[k]++; publish(); });
 document.querySelectorAll('[data-env]').forEach(b => b.onclick = () => { CS.env = b.dataset.env; publish(); });
 document.querySelectorAll('[data-enc]').forEach(b => b.onclick = () => { CS.enc = b.dataset.enc; publish(); });
 $('sndIn').onclick = () => { CS.sndIn = !CS.sndIn; publish(); };
