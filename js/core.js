@@ -20,7 +20,7 @@ const PHYS = []; for(let k=0;k<GRID.N;k++){ PHYS.push({t:'v',k,d:1}); PHYS.push(
 const ROADS = PHYS;
 const AVE = ['Via Dante','Via Torino','Corso Magenta','Via Brera','Corso Garibaldi','Via Manzoni','Corso Venezia'], STR = ['Via Meravigli','Via Orefici','Via Cordusio','Via Broletto','Via Pontaccio','Via Solferino','Via Moscova'];
 const roadName = R => R ? (R.t==='v'?AVE:STR)[R.k%7] : 'Via Dante';
-const liveWorld = () => typeof SESSION!=='undefined' && SESSION.drive==='live';
+const liveWorld = () => true;   // scripted scenarios and participant driving share the same city
 const roadF = R => R.t==='v'?[0,R.d]:[R.d,0], roadR = R => R.t==='v'?[R.d,0]:[0,-R.d];
 const roadO = R => { const r=roadR(R); return R.t==='v'?[R.k*GRID.B+r[0]*LV.ego, r[1]*LV.ego]:[r[0]*LV.ego, R.k*GRID.B+r[1]*LV.ego]; };
 function toRoad(R,x,y){ const f=roadF(R), r=roadR(R), o=roadO(R), dx=x-o[0], dy=y-o[1]; return {s:dx*f[0]+dy*f[1], l:dx*r[0]+dy*r[1]}; }
@@ -40,6 +40,8 @@ function inJunctionOn(R,s,m){ return junctionsOf(R).some(J=>s>J.band[0]-(m||0) &
 function turnRoad(R,Q,dir){ const r=roadR(R), want=[r[0]*dir,r[1]*dir], f=roadF({t:Q.t,k:Q.k,d:1}); return {t:Q.t,k:Q.k,d:(want[0]*f[0]+want[1]*f[1])>0?1:-1}; }
 // Live driving (participant on the wheel). The windscreen computer fills LIVEIN; LIVEHOST makes it record events for the other screens.
 window.LIVEIN = {on:false, gas:0, brake:0, wheel:0, sig:null};
+// scripted runs steer through the same turn logic as the participant; CTRL is whichever input is active
+const SCRIPTIN = {on:false, gas:0, brake:0, wheel:0, sig:null}; let CTRL = LIVEIN;
 let EVQ = [], EVN = 0, LIVEHOST = false;
 function evq(o){ if(!LIVEHOST) return; o.n=++EVN; EVQ.push(o); if(EVQ.length>30) EVQ.shift(); }
 const CAR_L = 4.4, CAR_W = 1.85;
@@ -54,29 +56,36 @@ function freshState(){
           users:[], failsafe:null, msgHold:0, lastSlowSound:-9, lastLevel:0, pedalPush:false, events:[]};
 }
 
+// Scripted scenarios, on the same street as participant driving: parking · bike lane · oncoming | your lane · bike lane · parking.
+// The car starts on avenue 2 northbound, 48 m before a junction; the cyclist rides in the bike lane on the RIGHT, so the
+// turn scenarios are RIGHT turns across the bike lane (the "right hook").
+const SC_ROAD = {t:'v',k:2,d:1}, SC_S0 = 172;
+function scStart(s,v){ const c=s.car, R=SC_ROAD; c.road=R; const p=fromRoad(R,SC_S0,0); c.x=p[0]; c.y=p[1]; c.theta=headingOf(R); c.v=v; }
+function scPos(s,ds,l){ return fromRoad(s.car.road, toRoad(s.car.road,s.car.x,s.car.y).s+ds, l); }
+function scCyc(s,ds,v,l){ const f=roadF(s.car.road), q=scPos(s,ds,l===undefined?LV.bikeX:l); return addUserAt(s,'cyclist',q[0],q[1],f[0]*v,f[1]*v,{vmax:Math.max(v,0.1)}); }
+function scPed(s,ds,l,vl,state){ const r=roadR(s.car.road), q=scPos(s,ds,l); return addUserAt(s,'pedestrian',q[0],q[1],r[0]*vl,r[1]*vl,{state:state||'walking', walk:Math.abs(l-LV.walkL)+0.5}); }
+const toJ = s => 220 - toRoad(s.car.road,s.car.x,s.car.y).s;      // metres to the junction centre ahead
 const PRESETS = {
-  alongside:{ init(s){ s.car.v=5.4; addCyclist(s,-9,6.3); }, script(s){ return {}; } },
-  turnNo:{ init(s){ s.car.v=5.4; addCyclist(s,-11,6.6); },
-    script(s){ const o={}; if(s.t>2.2 && s.car.y<SIDE_STREET.y1) o.sig='L';
-      if(s.car.y>SIDE_STREET.y0-3.5 && s.car.theta>-1.45) o.steer=-1; return o; } },
-  turnYes:{ init(s){ s.car.v=5.4; addCyclist(s,-11,6.6); },
-    script(s){ const o={}; if(s.t>2.2 && s.car.y<SIDE_STREET.y1) o.sig='L';
+  alongside:{ init(s){ scStart(s,5.4); scCyc(s,-9,6.3); }, script(s){ return {}; } },
+  turnNo:{ init(s){ scStart(s,5.4); scCyc(s,-22,6.2); },
+    script(s){ const o={}; if(s.t>2.2 && !s._turned) o.sig='R'; if(!s._turned && toJ(s)<40 && s.car.v>3.6) o.coast=true; if(toJ(s)<23 && !s.car.turn && Math.abs(wrapA(s.car.theta))<0.2) o.steer=1; if(s.car.road!==SC_ROAD) s._turned=true; return o; } },
+  turnYes:{ init(s){ scStart(s,5.4); scCyc(s,-22,6.2); },
+    script(s){ const o={}, c=s.car; if(!s._turned) o.sig='R'; if(c.road!==SC_ROAD){ s._turned=true; o.gas=c.v<4; return o; }
       const cyc=s.users.find(u=>u.kind==='cyclist');
-      if(cyc && cyc.level>=2 && cyc.levelSince>0.9 && !s._yielded) { s._braking=true; }
-      if(s._braking){ o.brake=true; if(s.car.v<1.2){ s._braking=false; s._yielded=true; } }
-      if(s._yielded){ const r=rel(s.car,cyc); if(r.ry>6 || r.ry<-12){ if(s.car.y>SIDE_STREET.y0-3.5 && s.car.theta>-1.45) o.steer=-1; o.gas=s.car.v<4; } else o.hold=true; }
-      else if(s.car.y>SIDE_STREET.y0-3.5 && s.car.theta>-1.45 && !s._braking) o.steer=-1;
+      if(cyc && cyc.level>=2 && cyc.levelSince>0.9 && !s._yielded) s._braking=true;
+      if(s._braking){ o.brake=true; o.hold=true; const r=cyc?rel(c,cyc):{ry:99}; if(r.ry>6){ s._braking=false; s._yielded=true; } }
+      else { if(s._yielded) o.gas=c.v<4; else if(toJ(s)<40 && c.v>3.6) o.coast=true; if(toJ(s)<23 && !c.turn) o.steer=1; }
       return o; } },
-  pedOut:{ init(s){ s.car.v=8.3; s.car.y=0; s.spawnPed={at:2.0, ahead:17, speed:1.5}; }, script(s){ return {}; } },
-  pedYield:{ init(s){ s.car.v=7.5; addPed(s, 42, 2.9, 0, 'waiting'); },
-    script(s){ const o={}; const p=s.users.find(u=>u.kind==='pedestrian'); if(!p) return o; const r=rel(s.car,p);
-      if(p.state==='walking' && p.x<-3.9){ o.gas = s.car.v<7; return o; }
+  pedOut:{ init(s){ scStart(s,8.3); s.spawnPed={at:2.0, ahead:17, speed:1.5}; }, script(s){ return {}; } },
+  pedYield:{ init(s){ scStart(s,7.5); scPed(s,42,LV.road[1]+0.8,0,'waiting'); },
+    script(s){ const o={}, c=s.car; const p=s.users.find(u=>u.kind==='pedestrian'); if(!p) return o; const r=rel(c,p), pl=toRoad(c.road,p.x,p.y).l;
+      if(p.state==='walking' && pl<-2.4){ o.gas = c.v<7; return o; }
       if(p.state==='walking'){ o.brake=true; o.hold=true; return o; }
-      if(p.state==='waiting' && r.ry>0 && r.ry<30){ const need = s.car.v*s.car.v/(2*Math.max(r.ry-4,0.5)); if(need>0.9) o.brake=true; else o.coast=true; }
+      if(p.state==='waiting' && r.ry>0 && r.ry<30){ const need = c.v*c.v/(2*Math.max(r.ry-4,0.5)); if(need>0.9) o.brake=true; else o.coast=true; }
       return o; } },
-  both:{ init(s){ s.car.v=6.0; addCyclist(s,-8,6.6); s.spawnPed={at:3.0, ahead:19, speed:1.5}; }, script(s){ return {}; } },
-  carBike:{ init(s){ s.car.v=5.4; addCyclist(s,-11,6.6); addCar(s,-26,8.6); }, script(s){ return {}; } },
-  explore:{ init(s){ s.car.v=0; addCyclist(s,-3.6,0); }, script(s){ return {}; } },
+  both:{ init(s){ scStart(s,6.0); scCyc(s,-8,6.6); s.spawnPed={at:3.0, ahead:19, speed:1.5}; }, script(s){ return {}; } },
+  carBike:{ init(s){ scStart(s,5.4); scCyc(s,-11,6.6); const f=roadF(s.car.road), q=scPos(s,-26,LV.oncoming); addUserAt(s,'car',q[0],q[1],f[0]*8.6,f[1]*8.6,{vmax:8.6}); }, script(s){ return {}; } },
+  explore:{ init(s){ scStart(s,0); scCyc(s,-3.6,0); }, script(s){ return {}; } },
   free:{ init(s){ const R={t:'v',k:2,d:1}; s.car.road=R; const p=fromRoad(R,128,0); s.car.x=p[0]; s.car.y=p[1]; s.car.theta=headingOf(R); s.car.v=0; }, script(s){ return {}; } },
 };
 
@@ -85,7 +94,7 @@ let forcedLevel=1;
 function addCar(s, dy, v){ s.users.push({id:'V'+(s.uid=(s.uid||0)+1), kind:'car', x:2.55, y:s.car.y+dy, vx:0, vy:v, level:0, shown:0, levelSince:0, ledFade:0}); }
 function addPed(s, y, x, vx, state){ s.users.push({id:'P'+(s.uid=(s.uid||0)+1), kind:'pedestrian', x, y, vx, vy:0, state:state||'walking', level:0, shown:0, levelSince:0, ledFade:0}); }
 
-function load(name){ preset = name; S = freshState(); PRESETS[name].init(S); panelAnim={icon:0, crit:0, speedX:0.5}; EVQ=[]; LIVEIN.sig=null; }
+function load(name){ preset = name; S = freshState(); PRESETS[name].init(S); panelAnim={icon:0, crit:0, speedX:0.5}; EVQ=[]; LIVEIN.sig=null; Object.assign(SCRIPTIN,{gas:0,brake:0,wheel:0,sig:null}); }
 
 // ---------- wizard spawns: road users placed relative to the car ----------
 function rng(seed){ let x=(seed>>>0)||1; return ()=>{ x^=x<<13; x>>>=0; x^=x>>>17; x^=x<<5; x>>>=0; return x/4294967296; }; }
@@ -136,13 +145,13 @@ function planTurn(c,dir,maxAhead){ const Rd=c.road; if(!Rd) return null; const p
     if(laneS-p.s<Rr+0.3) continue; if(laneS-p.s>maxAhead) return null;
     return {dir, J, laneS, R:Rr, phase:'approach', from:Rd, to, th0:headingOf(Rd)}; }
   return null; }
-function liveSteer(s,dt){ const c=s.car, w=LIVEIN.wheel||0, ease=k=>Math.min(1,dt*k); if(!c.road) return;
+function liveSteer(s,dt){ const c=s.car, w=CTRL.wheel||0, ease=k=>Math.min(1,dt*k); if(!c.road) return;
   const T=c.turn;
   if(!T || T.phase==='approach'){ const p=toRoad(c.road,c.x,c.y);
     // automatic indicator: steering toward a side switches it on; it goes off after the turn, or 1.5 s after the wheel is centred
     if(s.sigBlock && Math.abs(w)<0.1) s.sigBlock=false;   // after a turn, wait for the wheel to come back before signalling again
-    if(Math.abs(w)>0.18 && !s.sigBlock){ const sd=w<0?'L':'R'; if(LIVEIN.sig!==sd){ LIVEIN.sig=sd; s.autoSig=true; } s.sigHold=s.t; }
-    else if(s.autoSig && !T && s.t-(s.sigHold||0)>1.5){ LIVEIN.sig=null; s.autoSig=false; }
+    if(Math.abs(w)>0.18 && !s.sigBlock){ const sd=w<0?'L':'R'; if(CTRL.sig!==sd){ CTRL.sig=sd; s.autoSig=true; } s.sigHold=s.t; }
+    else if(s.autoSig && !T && s.t-(s.sigHold||0)>1.5){ CTRL.sig=null; s.autoSig=false; }
     if(!T && Math.abs(w)>0.22){ const dir=w<0?-1:1, P=planTurn(c,dir,22);
       if(P && !P.blocked){ const vc=Object.assign({},c,{turn:P,v:Math.max(c.v,3)}); let hit=null;
         s.users.forEach(u=>{ if(u.kind==='car'||hit) return; const tt=predictHitLive(vc,u,4); if(tt!==null && tt<3.5) hit=u; });
@@ -158,7 +167,7 @@ function liveSteer(s,dt){ const c=s.car, w=LIVEIN.wheel||0, ease=k=>Math.min(1,d
     if(c.turn && p.s>=c.turn.laneS-c.turn.R) c.turn.phase='arc';
     return; }
   c.steer=T.dir; c.theta += T.dir*c.v/T.R*dt;
-  if(Math.abs(wrapA(c.theta-T.th0))>=Math.PI/2){ c.theta=headingOf(T.to); c.road=T.to; c.turn=null; LIVEIN.sig=null; s.autoSig=false; s.sigBlock=true; pushLog('Now on <b>'+roadName(c.road)+'</b>'); } }
+  if(Math.abs(wrapA(c.theta-T.th0))>=Math.PI/2){ c.theta=headingOf(T.to); c.road=T.to; c.turn=null; CTRL.sig=null; s.autoSig=false; s.sigBlock=true; pushLog('Now on <b>'+roadName(c.road)+'</b>'); } }
 // distance left before the road ends at the edge of the grid (null while turning)
 function roadLeft(c){ if(!c.road||c.turn) return null; return roadEnd(c.road)-2-toRoad(c.road,c.x,c.y).s-CAR_L/2; }
 
@@ -225,8 +234,8 @@ function evalUser(s,u){
       }
     }
   }
-  if(LIVEIN.on && u.kind==='cyclist') return evalCyclistLive(s,u);
-  if(LIVEIN.on && u.kind!=='car'){ const tt=predictHitLive(s.car,u,4);
+  if(s.car.road && u.kind==='cyclist') return evalCyclistLive(s,u);
+  if(s.car.road && u.kind!=='car'){ const tt=predictHitLive(s.car,u,4);
     if(tt!==null){ info.inPath=true;
       if(!info.react){ if(tt<2.6 && info.target<3){ info.target=3; info.why=c.turn?'your turn crosses their path':'on a collision course'; } else if(tt<4 && info.target<2){ info.target=2; info.why=c.turn?'your turn crosses their path':'in your path'; } }
       if(tt<1.0 && c.v>1) info.fail=true; } }
@@ -239,11 +248,13 @@ function evalCyclistLive(s,u){ const c=s.car, r=rel(c,u), side=r.rx<0?'L':'R';
   if(Math.abs(r.rx)<4.2 && r.ry>-9 && r.ry<7){ info.target=1; info.why='nearby'; }
   let tt=null, committed=!!c.turn;
   if(committed) tt=predictHitLive(c,u,5);
-  else { const want = c.sig==='L'?-1 : c.sig==='R'?1 : (Math.abs(LIVEIN.wheel)>0.15?Math.sign(LIVEIN.wheel):0);
+  else { const want = c.sig==='L'?-1 : c.sig==='R'?1 : (Math.abs(CTRL.wheel)>0.15?Math.sign(CTRL.wheel):0);
     if(want){ const T=planTurn(c,want,60); if(T && !T.blocked) tt=predictHitLive(Object.assign({},c,{turn:T,v:Math.max(c.v,3)}),u,6); } }
   if(tt!==null){ info.inPath=true; info.why = committed ? 'your turn crosses their path' : 'your planned turn crosses their path';
     if(!info.react){ info.target = (committed && tt<2.6) ? 3 : 2; } else { info.target=Math.max(info.target,1); info.why='driver is reacting'; }
     if(committed && tt<1.0 && c.v>1) info.fail=true; }
+  // the driver is steering into a turn Seen is holding because of this rider: Urgent
+  if(!committed && s.turnBlock && s.turnBlock.id===u.id && s.t-s.turnBlock.t<0.6 && !info.react){ info.inPath=true; info.target=3; info.why='turn held, cyclist alongside'; }
   return info; }
 // Live driving: follow the car's planned path (lane, or the committed turn) and the road user's motion; time of first overlap, or null.
 function predictHitLive(c,u,H){ if(c.v<0.5) return null; const T=c.turn, v=c.v, dt=0.1; let x=c.x,y=c.y,th=c.theta,ph=T?T.phase:null;
@@ -261,8 +272,10 @@ function step(dt){
   // inputs
   const LIVE = LIVEIN.on;
   let inp = {sig:keys.sigToggle, steer:(keys.left?-1:0)+(keys.right?1:0), gas:!!keys.up, brake:!!keys.down};
+  CTRL = LIVE ? LIVEIN : SCRIPTIN;
   if(LIVE){ inp = {sig:LIVEIN.sig||null, steer:0, gas:LIVEIN.gas>0.08, brake:LIVEIN.brake>0.08}; }
-  else if(opts.auto){ const o=PRESETS[preset].script(s)||{}; inp.sig=o.sig!==undefined?o.sig:null; inp.steer=o.steer||0; inp.gas=!!o.gas; inp.brake=!!o.brake; inp.coast=!!o.coast; inp.hold=!!o.hold; }
+  else if(opts.auto){ const o=PRESETS[preset].script(s)||{}; if(o.sig!==undefined) SCRIPTIN.sig=o.sig; SCRIPTIN.wheel=(o.steer||0)*0.5;
+    inp.sig=c.road?SCRIPTIN.sig:(o.sig!==undefined?o.sig:null); inp.steer=o.steer||0; inp.gas=!!o.gas; inp.brake=!!o.brake; inp.coast=!!o.coast; inp.hold=!!o.hold; }
   c.sig = inp.sig||null; c.steer=inp.steer; c.brake=inp.brake; c.gas=inp.gas;
   if(preset==='explore'){ const wf=wizForce(s.t); const n=(wf===null||wf===undefined)?forcedLevel:wf, cyc=s.users[0]; c.v=0; c.vHist=[0];
     s.users.forEach(u=>{ u.info=evalUser(s,u); u.info.why='level explorer'; u.level=Math.min(n,3); u.ledFade += ((n>=1?1:0)-u.ledFade)*Math.min(1,dt*5); });
@@ -273,7 +286,7 @@ function step(dt){
   applySpawns(s);
   if(LIVE) liveTraffic(s,dt);
   // spawn scripted pedestrian
-  if(s.spawnPed && s.t>=s.spawnPed.at){ addPed(s, c.y+s.spawnPed.ahead, 2.6, -s.spawnPed.speed, 'walking'); pushLog('Pedestrian steps out from between parked cars'); s.spawnPed=null; }
+  if(s.spawnPed && s.t>=s.spawnPed.at){ if(c.road) scPed(s,s.spawnPed.ahead,LV.parkX,-s.spawnPed.speed,'walking'); else addPed(s, c.y+s.spawnPed.ahead, 2.6, -s.spawnPed.speed, 'walking'); pushLog('Pedestrian steps out from between parked cars'); s.spawnPed=null; }
 
   // relevance
   let top=0, primary=null;
@@ -302,16 +315,17 @@ function step(dt){
   s.pedalPush = (c.gas && top>=2 && !s.failsafe);
   let a = 0;
   if(LIVE){ a = s.failsafe ? -7.5 : LIVEIN.gas*(s.pedalPush?0.9:3.0) - LIVEIN.brake*8 - 0.12 - 0.006*c.v*c.v;
-    const left=roadLeft(c); if(left!==null && left < c.v*c.v/(2*4)+1){ a=Math.min(a, left<0.3?-12:-c.v*c.v/(2*Math.max(left,0.3))); if(!s.endLogged){ s.endLogged=true; pushLog('Dead end: the car stops at the wall. Press Restart to drive again'); } } else s.endLogged=false; }
+  }
   else if(s.failsafe) a = -7.5;
   else if(c.brake) a = (inp.hold?-2.5:-4.5);
   else if(c.gas) a = s.pedalPush ? 0.8 : 2.2;
   else if(inp.coast) a = -0.6;
+  if(c.road){ const left=roadLeft(c); if(left!==null && left < c.v*c.v/(2*4)+1){ a=Math.min(a, left<0.3?-12:-c.v*c.v/(2*Math.max(left,0.3))); if(!s.endLogged){ s.endLogged=true; pushLog('Dead end: the car stops at the wall. Press Restart to drive again'); } } else s.endLogged=false; }
   if(inp.hold && c.v<0.3) { c.v=0; a=0; }
   c.v = Math.max(0, Math.min(14, c.v + a*dt));
   c.vHist.push(c.v); if(c.vHist.length>40) c.vHist.shift();
   // steering
-  if(LIVE){ liveSteer(s,dt); c.x += Math.sin(c.theta)*c.v*dt; c.y += Math.cos(c.theta)*c.v*dt; }
+  if(c.road){ liveSteer(s,dt); c.x += Math.sin(c.theta)*c.v*dt; c.y += Math.cos(c.theta)*c.v*dt; }
   else {
   const rate = 0.75*Math.min(c.v/4,1);
   c.theta += c.steer*rate*dt;
@@ -324,13 +338,13 @@ function step(dt){
   // road users
   s.users.forEach(u=>{
     if(u.kind==='pedestrian'){
-      if(u.state==='waiting'){ const r=rel(c,u); if(c.v<0.4 && r.ry>0 && r.ry<14){ u.state='walking'; u.vx=-1.4; pushLog('Pedestrian starts crossing'); } }
+      if(u.state==='waiting'){ const r=rel(c,u); if(c.v<0.4 && r.ry>0 && r.ry<14){ u.state='walking'; if(c.road){ const rr=roadR(c.road); u.vx=-rr[0]*1.4; u.vy=-rr[1]*1.4; } else u.vx=-1.4; pushLog('Pedestrian starts crossing'); } }
       if(u.state==='corner'){ if(Math.hypot(u.x-c.x,u.y-c.y)<24){ u.state='walking'; if(u.go){ u.vx=u.go[0]; u.vy=u.go[1]; } else u.vy=1.3; pushLog('Pedestrian starts crossing at the corner'); } }
       if(u.walk!==undefined && u.state==='walking'){ u.walk-=Math.hypot(u.vx,u.vy)*dt; if(u.walk<=0){ u.vx=0; u.vy=0; u.state='done'; } }
-      if(!LIVE){ if(u.x<-7 && u.vx<0){ u.vx=0; } if(u.x>7 && u.vx>0){ u.vx=0; } } if(u.endY!==undefined && u.y>=u.endY){ u.vy=0; }
+      if(!c.road){ if(u.x<-7 && u.vx<0){ u.vx=0; } if(u.x>7 && u.vx>0){ u.vx=0; } } if(u.endY!==undefined && u.y>=u.endY){ u.vy=0; }
     }
     if(u.kind==='cyclist'){ // cyclist slows if car blocks them
-      if(LIVE){ const sp=Math.hypot(u.vx,u.vy); if(sp>0.01) u.hd=[u.vx/sp,u.vy/sp]; const hd=u.hd||[0,1];
+      if(c.road){ const sp=Math.hypot(u.vx,u.vy); if(sp>0.01) u.hd=[u.vx/sp,u.vy/sp]; const hd=u.hd||[0,1];
         const dx=c.x-u.x, dy=c.y-u.y, along=dx*hd[0]+dy*hd[1], lat=Math.abs(dx*hd[1]-dy*hd[0]); const nv=(lat<1.3 && along>0 && along<4.8)?Math.max(0,sp-6*dt):Math.min(sp+1.2*dt,u.vmax||6.6); u.vx=hd[0]*nv; u.vy=hd[1]*nv; }
       else { const ahead=c.y-u.y; if(Math.abs(c.x-u.x)<2.1 && ahead>0 && ahead<4.8) u.vy=Math.max(0,u.vy-6*dt); else u.vy=Math.min(u.vy+1.2*dt,u.vmax||6.6); }
     }
@@ -499,7 +513,12 @@ const sstep=(a,b,x)=>{ x=Math.max(0,Math.min(1,(x-a)/(b-a))); return x*x*(3-2*x)
 function cpal(st,m){ let i=1; while(i<st.length-1&&m>st[i][0]) i++; const a=st[i-1], b=st[i], f=Math.max(0,Math.min(1,(m-a[0])/(b[0]-a[0]))); return [a[1]+(b[1]-a[1])*f,a[2]+(b[2]-a[2])*f,a[3]+(b[3]-a[3])*f]; }
 function ellRect(ctx,x,y,w,h,rx,ry){ ctx.beginPath(); ctx.moveTo(x+rx,y); ctx.lineTo(x+w-rx,y); ctx.ellipse(x+w-rx,y+ry,rx,ry,0,-Math.PI/2,0); ctx.lineTo(x+w,y+h-ry); ctx.ellipse(x+w-rx,y+h-ry,rx,ry,0,0,Math.PI/2);
   ctx.lineTo(x+rx,y+h); ctx.ellipse(x+rx,y+h-ry,rx,ry,0,Math.PI/2,Math.PI); ctx.lineTo(x,y+ry); ctx.ellipse(x+rx,y+ry,rx,ry,0,Math.PI,Math.PI*1.5); ctx.closePath(); }
-function drawPanel(){
+// icons from the cluster reference (24×24 viewBox, stroked)
+function badgeIcon(ctx,kind){ const circ=(x,y,r,f)=>{ ctx.beginPath(); ctx.arc(x,y,r,0,6.283); f?ctx.fill():ctx.stroke(); };
+  if(kind==='cyclist'){ circ(5.5,16.5,3.4); circ(18.5,16.5,3.4); ctx.stroke(new Path2D('M5.5 16.5L9.5 11H15M9.5 11L12 16.5L15 11L18.5 16.5M5.5 16.5H12')); ctx.stroke(new Path2D('M9.5 10.5L11.8 7L15.2 9.6')); circ(12.6,4.2,1.5,true); }
+  else if(kind==='pedestrian'){ circ(12.5,4.5,1.7,true); ctx.stroke(new Path2D('M12.3 8L11.5 14M12.2 9L9.2 12M12.2 9L15 12.2M11.5 14L8.8 20M11.5 14L14.5 17L14 20.5')); }
+  else { ctx.stroke(new Path2D('M3.5 15.5V12.3L6.3 8.8H14.8L18.7 12H20.5V15.5Z')); circ(7.5,16.2,1.9); circ(16.5,16.2,1.9); } }
+function drawPanel(){ if(opts.cluster==='3d' && typeof drawPanelV4==='function') return drawPanelV4();
   const {ctx,w,h}=fit(panelCv), c=S.car, t=S.t, fs=S.failsafe, A=panelAnim;
   if(!HL2D){ HL2D=HL_PATHS.map(d=>new Path2D(d)); ARC2D=[new Path2D('M116.079 63.8583C116.079 37.1874 90.8771 15.5664 59.7893 15.5664C28.7016 15.5664 3.5 37.1874 3.5 63.8583'), new Path2D('M116.079 30.0453C106.44 13.2194 84.8626 1.5 59.7899 1.5C34.7172 1.5 13.1396 13.2194 3.5011 30.0453')];
     SIG2D={L:new Path2D('M25 5H12V1L1 10l11 9v-4h13z'), R:new Path2D('M1 5h13V1l11 9-11 9v-4H1z')}; }
@@ -528,9 +547,10 @@ function drawPanel(){
   if(!A.u) A.u={};
   const objs=[], blink=.3+.7*(.5+.5*Math.sin(t*7.5));
   S.users.forEach(u=>{ if(!u.info||!u.info.r) return; const r=u.info.r, d=Math.hypot(r.rx,r.ry), ang=Math.atan2(r.rx,r.ry), isCar=u.kind==='car';
-    const relevant=!isCar && ((fs&&fs.u===u) || u.info.inPath || (u.level||0)>=2), L=(fs&&fs.u===u)?3:Math.max(1,Math.min(3,u.level||1));
+    const relevant=(fs&&fs.u===u) || (!isCar && u.info.inPath) || (u.level||0)>=2, L=(fs&&fs.u===u)?3:Math.max(1,Math.min(3,u.level||1));
     const st=A.u[u.id]||(A.u[u.id]={e:0}); st.e+=((1-sstep(5,32,d))-st.e)*0.12; if(st.e<0.01) return;
-    const R=isCar?.37:.31; objs.push({x:Math.sin(ang)*R, y:-Math.cos(ang)*R, s:isCar?.26:.15, pk:isCar?1:1.35, e:st.e*(relevant&&L===3?blink:1), p:relevant?CPAL[L]:CPAL.w}); });
+    const R=isCar?.37:.31; st.a=(st.a||0)+(((relevant&&L>=2)?1:0)-(st.a||0))*.15; if(relevant&&L>=2) st.L=L;
+    objs.push({x:Math.sin(ang)*R, y:-Math.cos(ang)*R, s:isCar?.26:.15, pk:isCar?1:1.35, e:st.e*(relevant&&L===3?blink:1), p:relevant?CPAL[L]:CPAL.w, kind:u.kind, eb:st.e, st}); });
   const W=DOTF.w, dr0=W*.0042; let glow=false;
   DOTF.rings.forEach(R=>{ for(let j=0;j<R.n;j++){ const a=j/R.n*6.2832, px=Math.cos(a)*R.r, py=Math.sin(a)*R.r; let m=0, pp=null;
       for(const o of objs){ const dx=px-o.x, dy=py-o.y, v=o.e*o.pk*Math.exp(-(dx*dx+dy*dy)/(2*o.s*o.s)); if(v>m){ m=v; pp=o.p; } }
@@ -541,9 +561,17 @@ function drawPanel(){
   // ---- car (nudged by lane assist) ----
   const cw=5.2*CQ, chh=CARIMG.naturalWidth?cw*CARIMG.naturalHeight/CARIMG.naturalWidth:cw*190/101, ccx=DOTF.c[0]+dir*A.K*.3*CQ;
   ctx.save(); ctx.shadowColor='rgba(0,0,0,.8)'; ctx.shadowBlur=1.2*CQ; if(CARIMG.complete&&CARIMG.naturalWidth) ctx.drawImage(CARIMG,ccx-cw/2,DOTF.c[1]-chh/2,cw,chh); ctx.restore();
+  // ---- Danger / Imminent: a badge with the road user's icon on its spot (3.3cqw; yellow at Danger, red blinking at Imminent) ----
+  if(opts.icons!=='off') objs.forEach(o=>{ const a=o.eb*o.st.a*(o.st.L===3?.55+.45*(blink-.3)/.7:1); if(a<.01) return; const L=o.st.L||2, bx=DOTF.c[0]+o.x*W, by=DOTF.c[1]+o.y*W, br=3.3*CQ/2;
+    ctx.save(); ctx.globalAlpha=Math.min(1,a);
+    ctx.shadowColor=L===3?'rgba(255,55,55,.75)':'rgba(255,205,50,.7)'; ctx.shadowBlur=1.2*CQ;
+    ctx.beginPath(); ctx.arc(bx,by,br+.22*CQ,0,6.283); ctx.fillStyle=L===3?'#ff9c9c':'#ffe58f'; ctx.fill(); ctx.shadowBlur=0;
+    ctx.beginPath(); ctx.arc(bx,by,br,0,6.283); ctx.fillStyle=L===3?'#ff3737':'#ffcd32'; ctx.fill();
+    const sc=(br*2*.7)/24; ctx.translate(bx-12*sc,by-12*sc); ctx.scale(sc,sc); const col=L===3?'#fff':'#2a1c00';
+    ctx.strokeStyle=col; ctx.fillStyle=col; ctx.lineWidth=1.7; ctx.lineCap='round'; ctx.lineJoin='round'; badgeIcon(ctx,o.kind); ctx.restore(); });
   // ---- slowing down: arcs ahead ----
   const ao=slow?.3+.7*A.Ks:A.Ks; if(ao>0.01){ const aw=6.15*CQ, sc=aw/120, ac=SP(.504,.376); ctx.save(); ctx.globalAlpha=ao; ctx.translate(ac[0]-aw/2, ac[1]-64*sc/2-(1-A.Ks)*1.4*CQ); ctx.scale(sc,sc);
-    ctx.shadowColor='rgba(241,168,59,.5)'; ctx.shadowBlur=.3*CQ; [[ARC2D[0],7,15.6,106],[ARC2D[1],3,1.5,89]].forEach(([pth,lw,gy,gr])=>{ const g=ctx.createRadialGradient(59.8,gy,0,59.8,gy,gr*0.75); g.addColorStop(0,'#F1A83B'); g.addColorStop(1,'rgba(241,168,59,0)'); ctx.strokeStyle=g; ctx.lineWidth=lw; ctx.stroke(pth); }); ctx.restore(); }
+    ctx.shadowColor='rgba(255,72,66,.5)'; ctx.shadowBlur=.3*CQ; [[ARC2D[0],7,15.6,106],[ARC2D[1],3,1.5,89]].forEach(([pth,lw,gy,gr])=>{ const g=ctx.createRadialGradient(59.8,gy,0,59.8,gy,gr*0.75); g.addColorStop(0,'#FF4842'); g.addColorStop(1,'rgba(255,72,66,0)'); ctx.strokeStyle=g; ctx.lineWidth=lw; ctx.stroke(pth); }); ctx.restore(); }
   // ---- lane assist lines (turn hold), on the side of the blocked turn ----
   const lop=lane?.3+.7*A.K:A.K; if(lop>0.01){ const lh=8*CQ, cy=SCR.y+.5*SCR.h; ctx.save(); ctx.globalAlpha=lop; ctx.shadowColor='rgba(255,165,48,.55)'; ctx.shadowBlur=.3*CQ;
     const g=ctx.createLinearGradient(0,cy-lh/2,0,cy+lh/2); g.addColorStop(0,'rgba(255,165,48,0)'); g.addColorStop(.28,'#ffa530'); g.addColorStop(.72,'#ffa530'); g.addColorStop(1,'rgba(255,165,48,0)'); ctx.fillStyle=g;
@@ -642,22 +670,50 @@ function roundPerim(G){ const x=G.gx,y=G.gy,w=G.gw,h=G.gh; const [a,b,c,d]=G.rad
 // open on the car side. Dots light purple from the lower outer edge outward as the road user gets closer (prox 0…1);
 // the lower arm fills faster than the upper one. Aware = soft purple, Caution = full purple, Urgent = full + pulse.
 const MDOTS = 46;
-function mirrorDots(ctx,lv,G,t,e,prox){
-  const inset=Math.min(G.gw,G.gh)*0.065, Gi={gx:G.gx+inset, gy:G.gy+inset, gw:G.gw-2*inset, gh:G.gh-2*inset, radii:(G.radii||[0,0,0,0]).map(r=>Math.max(2,r-inset))};
-  const per=roundPerim(Gi), n=per.length, r=Math.max(1.6,G.gw*0.0135);
+// Mirror glass outlines traced from img/cockpit.webp (cockpit units), 180 points clockwise from the inner side.
+const MGLASS = {"L":[[193.7,501.3],[193.1,504.0],[192.6,506.8],[192.1,509.6],[191.5,512.3],[191.2,515.0],[190.6,517.8],[190.4,520.5],[189.8,523.2],[189.3,526.0],[188.7,528.7],[188.3,531.6],[187.7,534.5],[187.2,537.4],[186.5,540.3],[185.6,543.1],[184.6,545.9],[183.0,548.3],[181.2,550.6],[179.2,552.8],[177.0,554.8],[174.3,556.2],[171.5,557.4],[168.5,558.4],[165.2,558.8],[161.9,559.0],[158.7,559.3],[155.5,559.3],[152.4,559.2],[149.6,559.2],[146.7,559.0],[143.9,558.7],[141.2,558.4],[138.7,558.2],[136.2,558.0],[134.0,558.1],[131.8,558.1],[129.5,557.9],[127.4,557.5],[125.2,557.2],[123.1,557.0],[121.1,556.7],[119.1,556.7],[117.1,556.8],[115.2,556.5],[113.3,556.1],[111.4,556.0],[109.5,555.7],[107.6,555.2],[105.7,554.9],[103.8,554.8],[101.9,554.4],[100.0,554.1],[98.1,553.8],[96.2,553.5],[94.3,553.2],[92.3,553.0],[90.3,552.6],[88.3,552.4],[86.1,552.2],[84.1,551.6],[82.0,551.1],[79.7,550.8],[77.5,550.3],[75.2,549.9],[72.7,549.4],[70.2,548.9],[67.9,548.1],[65.4,547.3],[62.9,546.5],[60.6,545.4],[58.3,544.1],[56.0,542.8],[53.5,541.5],[51.4,539.8],[48.9,538.3],[46.8,536.6],[44.8,534.6],[42.9,532.5],[41.2,530.4],[39.9,528.0],[38.4,525.6],[37.1,523.1],[35.9,520.5],[34.5,518.0],[33.4,515.3],[32.4,512.6],[31.4,509.8],[30.6,507.0],[30.0,504.1],[29.1,501.3],[28.4,498.3],[27.8,495.2],[27.0,492.1],[26.3,489.0],[25.5,485.7],[24.9,482.4],[24.5,479.1],[24.2,475.7],[24.0,472.2],[24.1,468.7],[24.1,465.1],[24.0,461.4],[23.9,457.6],[24.1,453.7],[24.3,449.8],[25.0,446.1],[26.2,442.6],[28.0,439.4],[30.2,436.5],[32.8,433.8],[35.4,431.2],[38.3,428.9],[41.1,426.5],[44.0,424.3],[46.9,422.3],[50.0,420.4],[53.0,418.4],[56.1,416.6],[59.3,415.0],[62.5,413.4],[65.7,411.9],[69.0,410.5],[72.2,409.0],[75.4,407.5],[78.6,406.0],[81.8,404.4],[85.1,403.0],[88.4,401.7],[91.8,400.4],[95.3,399.3],[98.8,398.3],[102.3,397.2],[106.0,396.2],[109.6,395.1],[113.3,394.1],[117.1,393.0],[120.9,392.2],[124.9,391.4],[128.9,390.8],[132.9,390.1],[137.1,389.5],[141.4,388.8],[145.8,388.4],[150.2,387.9],[154.8,387.6],[159.5,387.3],[164.1,387.4],[169.0,387.4],[174.0,387.4],[179.1,387.6],[183.9,388.4],[188.6,389.7],[192.9,391.7],[196.6,394.5],[199.6,398.2],[201.8,402.7],[203.0,407.9],[203.8,413.4],[203.7,419.5],[203.1,425.5],[202.6,431.1],[202.1,436.4],[201.5,441.5],[201.1,446.2],[200.8,450.5],[200.5,454.7],[200.0,458.8],[199.5,462.8],[198.8,466.5],[198.3,470.2],[197.9,473.7],[197.5,477.1],[197.0,480.3],[196.8,483.5],[196.2,486.6],[195.7,489.6],[195.1,492.6],[194.6,495.5],[194.1,498.5]],"R":[[2547.9,498.2],[2547.0,501.2],[2546.2,504.2],[2545.2,507.1],[2544.3,510.0],[2543.1,512.8],[2541.9,515.6],[2540.6,518.2],[2539.2,520.9],[2537.8,523.4],[2536.5,526.0],[2535.1,528.5],[2533.5,530.9],[2531.9,533.2],[2529.9,535.3],[2527.5,537.1],[2525.3,538.9],[2523.0,540.6],[2520.5,542.1],[2518.1,543.5],[2515.6,544.7],[2513.0,545.8],[2510.3,546.6],[2507.7,547.5],[2505.0,548.0],[2502.5,548.8],[2500.0,549.4],[2497.5,549.8],[2495.2,550.3],[2492.9,550.9],[2490.6,551.1],[2488.3,551.3],[2486.3,552.0],[2484.0,552.1],[2481.9,552.3],[2479.8,552.6],[2477.9,553.1],[2475.8,553.4],[2473.8,553.6],[2471.9,553.9],[2469.9,554.2],[2467.9,554.4],[2465.9,554.6],[2463.9,554.9],[2462.0,555.2],[2460.0,555.7],[2458.0,556.0],[2455.9,556.2],[2453.8,556.4],[2451.8,556.7],[2449.6,556.8],[2447.5,556.9],[2445.2,557.1],[2442.9,557.4],[2440.6,557.7],[2438.2,557.9],[2435.8,558.1],[2433.3,558.0],[2430.8,558.0],[2428.0,558.2],[2425.0,558.5],[2422.0,558.8],[2418.7,559.1],[2415.4,559.4],[2412.2,559.1],[2409.1,558.6],[2406.1,557.9],[2403.3,556.8],[2400.8,555.3],[2398.4,553.6],[2396.3,551.6],[2394.5,549.4],[2393.0,546.9],[2391.8,544.3],[2390.7,541.5],[2390.0,538.7],[2389.1,535.9],[2388.6,533.1],[2388.0,530.3],[2387.5,527.5],[2386.7,524.9],[2386.2,522.2],[2385.7,519.5],[2385.4,516.8],[2384.7,514.2],[2384.5,511.5],[2384.2,508.9],[2383.8,506.2],[2383.3,503.6],[2383.1,500.9],[2382.8,498.2],[2382.4,495.5],[2382.0,492.7],[2381.7,489.9],[2381.4,487.1],[2380.9,484.2],[2380.7,481.3],[2380.2,478.2],[2379.8,475.1],[2379.0,471.8],[2378.4,468.4],[2377.6,464.8],[2377.1,461.1],[2376.5,457.3],[2375.9,453.3],[2375.4,449.2],[2375.1,445.0],[2374.6,440.4],[2374.1,435.5],[2373.8,430.5],[2373.6,425.3],[2373.3,419.8],[2373.6,414.5],[2374.5,409.4],[2375.9,404.6],[2378.1,400.5],[2381.2,397.3],[2384.8,394.8],[2388.8,392.8],[2393.2,391.6],[2397.8,390.8],[2402.4,390.3],[2407.0,390.1],[2411.7,390.0],[2416.1,390.0],[2420.5,390.2],[2424.8,390.4],[2429.0,390.7],[2433.2,391.1],[2437.3,391.7],[2441.2,392.2],[2445.1,392.6],[2448.9,393.2],[2452.6,393.7],[2456.3,394.6],[2459.9,395.2],[2463.5,396.0],[2467.0,397.0],[2470.5,398.0],[2473.9,398.7],[2477.3,399.6],[2480.7,400.7],[2484.0,401.7],[2487.3,402.7],[2490.6,404.1],[2493.7,405.5],[2496.9,406.7],[2500.1,408.1],[2503.3,409.4],[2506.6,410.6],[2509.7,412.1],[2512.9,413.7],[2516.0,415.3],[2519.1,417.0],[2522.1,418.8],[2525.2,420.6],[2528.2,422.5],[2531.3,424.5],[2534.2,426.5],[2537.1,428.8],[2539.8,431.3],[2542.2,434.0],[2544.3,436.9],[2546.2,440.0],[2547.7,443.4],[2549.2,446.7],[2550.3,450.2],[2551.3,453.6],[2552.1,457.2],[2552.6,460.7],[2552.6,464.4],[2552.6,468.0],[2552.3,471.6],[2551.8,475.2],[2551.3,478.7],[2551.0,482.0],[2550.5,485.4],[2549.8,488.7],[2549.3,491.9],[2548.6,495.1]]};
+const GCACHE = {};
+// light path along the real glass edge, inset slightly, open on the straight inner (car-side) edge;
+// ordered inner-top end → top → outer edge → bottom → inner-bottom end
+function glassC(side, inset){ const key=side+(inset||6); if(GCACHE[key]) return GCACHE[key]; const P=MGLASS[side], n=P.length;
+  const cx=P.reduce((a,p)=>a+p[0],0)/n, cy=P.reduce((a,p)=>a+p[1],0)/n;
+  const keep=P.map(p=>{ let a=Math.atan2(p[1]-cy,p[0]-cx)*180/Math.PI; if(side==='R') a=180-a; a=((a+540)%360)-180; return !(a>-44&&a<34); });
+  let g=keep.findIndex((k,i)=>k && !keep[(i-1+n)%n]); const seq=[]; for(let i=0;i<n;i++){ const j=(g+i)%n; if(!keep[j]) break; seq.push(P[j]); }
+  if(side==='L') seq.reverse();
+  return GCACHE[key]=seq.map(p=>{ const dx=p[0]-cx, dy=p[1]-cy, d=Math.hypot(dx,dy)||1, k=1-(inset||6)/d; return [cx+dx*k, cy+dy*k]; }); }
+// The light path hugs the glass: the glass outline (its real corner radii), inset a little, minus the straight inner
+// (car-side) edge. Ordered from the inner-top end, over the top, down the outer edge, along the bottom, to the inner-bottom end.
+function mirrorC(G,insetK){ const inset=Math.min(G.gw,G.gh)*(insetK==null?0.035:insetK);
+  const Gi={gx:G.gx+inset, gy:G.gy+inset, gw:G.gw-2*inset, gh:G.gh-2*inset, radii:(G.radii||[0,0,0,0]).map(r=>Math.max(2,r-inset))};
+  const per=roundPerim(Gi), [ra,,,rd]=Gi.radii, onInner=q=>q[0]<Gi.gx+0.6 && q[1]>Gi.gy+ra*0.9 && q[1]<Gi.gy+Gi.gh-rd*0.9;
+  let s0=per.findIndex(onInner), s1=s0; if(s0<0) return per; while(s1+1<per.length && onInner(per[s1+1])) s1++;
+  return per.slice(s1+1).concat(per.slice(0,s0)).reverse(); }
+// pattern 1 · dot path: dots light purple from the lower outer edge outward as the road user gets closer (prox 0…1)
+function mirrorDots(ctx,lv,G,t,e,prox,Cp){
+  const C=Cp||mirrorC(G), n=C.length, r=Math.max(2.2,G.gw*0.02);
   const L=Math.min(lv,3), on=lv>0 ? Math.max(0.06,Math.min(1,prox)) : 0;
   const a0=0.45-0.37*on, a1=0.45+0.55*on;
   const pulse = L>=3 ? 0.55+0.45*Math.abs(Math.sin(t*Math.PI*3)) : 1, strong=L>=2;
   ctx.save();
-  for(let i=0;i<MDOTS;i++){ const u=i/(MDOTS-1), q=per[Math.round(((0.6+u*0.8)%1)*n)%n];
+  for(let i=0;i<MDOTS;i++){ const u=i/(MDOTS-1), q=C[Math.min(n-1,Math.round(u*(n-1)))];
     const lit = lv>0 && u>=a0-1e-6 && u<=a1+1e-6;
     if(!lit){ ctx.globalAlpha=0.28*e.ledA+0.1; ctx.fillStyle='#F4F2F8'; ctx.beginPath(); ctx.arc(q[0],q[1],r,0,7); ctx.fill(); continue; }
     ctx.globalAlpha=(strong?1:0.6)*pulse; ctx.shadowColor=SEEN; ctx.shadowBlur=(strong?e.glow*0.7+4:e.glow*0.4+2);
-    ctx.fillStyle=SEEN; ctx.beginPath(); ctx.arc(q[0],q[1],r*(strong?1.15:1),0,7); ctx.fill();
+    ctx.fillStyle=SEEN; ctx.beginPath(); ctx.arc(q[0],q[1],r*(strong?1.12:1),0,7); ctx.fill();
     ctx.shadowBlur=0; ctx.fillStyle=strong?'#F0D6FF':SEEN_HI; ctx.beginPath(); ctx.arc(q[0],q[1],r*0.5,0,7); ctx.fill(); }
+  ctx.restore(); }
+// pattern 2 · light line: one continuous line along the same path. Aware = thin, soft lavender; Caution = solid bold purple; Urgent = bold + pulse
+function mirrorLine(ctx,lv,G,t,e,Cp){ if(lv<=0) return; const C=Cp||mirrorC(G), L=Math.min(lv,3), strong=L>=2, pulse=L>=3?0.55+0.45*Math.abs(Math.sin(t*Math.PI*3)):1;
+  const path=()=>{ ctx.beginPath(); C.forEach((q,i)=>i?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1])); };
+  ctx.save(); ctx.lineCap='round'; ctx.lineJoin='round';
+  if(strong){ ctx.globalAlpha=pulse*e.ledA; ctx.strokeStyle=SEEN; ctx.shadowColor=SEEN; ctx.shadowBlur=e.glow*0.8+5; ctx.lineWidth=G.gw*0.042; path(); ctx.stroke();
+    ctx.shadowBlur=0; ctx.globalAlpha=0.35*pulse*e.ledA; ctx.strokeStyle='#E9CCFF'; ctx.lineWidth=G.gw*0.009; path(); ctx.stroke(); }
+  else { ctx.globalAlpha=0.55*e.ledA+0.2; ctx.strokeStyle='rgba(185,130,255,.85)'; ctx.shadowColor='rgba(180,75,255,.7)'; ctx.shadowBlur=e.glow*0.4+3; ctx.lineWidth=G.gw*0.018; path(); ctx.stroke();
+    ctx.shadowBlur=0; ctx.strokeStyle='rgba(236,226,255,.55)'; ctx.lineWidth=G.gw*0.007; path(); ctx.stroke(); }
   ctx.restore(); }
 function mirrorCue(ctx,lv,kind,G,t,e,prox){
   if(opts.enc==='seen'){ mirrorDots(ctx,lv,G,t,e,prox===undefined?1:prox); return; }
+  if(opts.enc==='line'){ mirrorLine(ctx,lv,G,t,e); return; }
   if(lv<=0) return; const L=Math.min(lv,3);
   const per=roundPerim(G);
   const n=per.length, seg=(a,b,width,alpha)=>{ const pts=[]; for(let i=Math.round(a*n);i<=Math.round(b*n);i++) pts.push(per[(i%n+n)%n]); glowLine(ctx,pts,alpha??1,width||5); };
@@ -942,7 +998,8 @@ function povMirror(ctx,side,G,e,t,phase){
   // proximity 0…1 of the closest road user Seen is tracking on this side: ~30 m behind → alongside the door
   let prox=0; S.users.forEach(u=>{ if(!u.info||u.kind==='car'||(u.level||0)<1) return; const r=u.info.r; if((r.rx<0?'L':'R')!==side || r.ry>3) return; prox=Math.max(prox, Math.min(1,Math.max(0,(30+r.ry)/30))); });
   if(bsd) bsdIcon(ctx, side==='L'?G.gx+G.gw*0.2:G.gx+G.gw*0.8, G.gy+G.gh*0.36, G.gh*0.08, false);
-  if(side==='L'){ ctx.save(); ctx.translate(2*G.gx+G.gw,0); ctx.scale(-1,1); mirrorCue(ctx,lv,best?best.kind:'cyclist',Gc,t,e,prox); ctx.restore(); } else mirrorCue(ctx,lv,best?best.kind:'cyclist',Gc,t,e,prox);
+  if(opts.enc==='seen'||opts.enc==='line'){ const C=glassC(side); if(opts.enc==='seen') mirrorDots(ctx,lv,G,t,e,prox,C); else mirrorLine(ctx,lv,G,t,e,C); }
+  else if(side==='L'){ ctx.save(); ctx.translate(2*G.gx+G.gw,0); ctx.scale(-1,1); mirrorCue(ctx,lv,best?best.kind:'cyclist',Gc,t,e,prox); ctx.restore(); } else mirrorCue(ctx,lv,best?best.kind:'cyclist',Gc,t,e,prox);
   if(c.sig===side && Math.floor(c.blink*2.4)%2===0){ ctx.fillStyle='#FFB020'; ctx.shadowColor='#FFB020'; ctx.shadowBlur=10; rr(ctx, side==='L'?G.gx+10:G.gx+G.gw-70, G.gy-16, 60, 9, 4); ctx.fill(); ctx.shadowBlur=0; }
 }
 function shade(hex,amt){ const n=parseInt(hex.slice(1),16); const f=v=>Math.max(0,Math.min(255,v+amt)); return `rgb(${f(n>>16)},${f((n>>8)&255)},${f(n&255)})`; }

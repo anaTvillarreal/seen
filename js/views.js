@@ -1,5 +1,5 @@
 // Seen · one renderer per physical screen, all driven by the same simulation (core.js) and session (sync.js).
-const SESSION_DEFAULT = {preset:'alongside', epoch:0, paused:true, pausedAt:0, overrides:[], spawns:[], drive:'script', route:'L', env:'day', enc:'seen', sndIn:true, sndOut:false, fov:90, rev:0};
+const SESSION_DEFAULT = {preset:'alongside', epoch:0, paused:true, pausedAt:0, overrides:[], spawns:[], drive:'script', route:'L', env:'day', enc:'seen', icons:'on', cluster:'2d', sndIn:true, sndOut:false, fov:90, rev:0};
 const arr = o => Array.isArray(o) ? o : (o ? Object.values(o) : []);
 const isLive = () => SESSION.drive === 'live';
 
@@ -8,7 +8,7 @@ let simKey = null;
 function applySession(st){
   SESSION = Object.assign({}, SESSION_DEFAULT, st || {});
   SESSION.overrides = arr(SESSION.overrides); SESSION.spawns = arr(SESSION.spawns);
-  opts.env = SESSION.env; opts.enc = SESSION.enc;
+  opts.env = SESSION.env; opts.enc = SESSION.enc; opts.icons = SESSION.icons || 'on'; opts.cluster = SESSION.cluster || '2d';
 }
 function simTarget(){ return SESSION.paused ? (SESSION.pausedAt || 0) : Math.max(0, (Sync.now() - SESSION.epoch) / 1000); }
 // Scripted: every screen replays the same deterministic run. Live: the windscreen computer simulates with the
@@ -85,7 +85,7 @@ function drawWindscreen(cv, maxW){
   st.camera.position.set(c.x - fx * 0.2, 1.25, -(c.y - fy * 0.2)); st.camera.lookAt(c.x + fx * 10, 1.25, -(c.y + fy * 10));
   const r = renderInto(st, st.camera, W, H); ctx.drawImage(r.cv, r.sx, r.sy, W, H, 0, 0, w, h);
   if (liveWorld() && window.SEEN_ROLE === 'windscreen') { const left = roadLeft(S.car); if (left !== null && left < 25) { const bh = h * 0.08; ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillRect(0, h * 0.12, w, bh); ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.font = `600 ${Math.round(bh * 0.42)}px ${FONT}`; ctx.fillText(S.car.v < 0.2 ? 'Dead end' : 'Dead end ahead', w / 2, h * 0.12 + bh * 0.64); ctx.textAlign = 'left'; } }
-  if (liveWorld() && !S.started && !SESSION.paused && window.SEEN_ROLE === 'windscreen') { ctx.fillStyle = 'rgba(0,0,0,.45)'; const bh = h * 0.09; ctx.fillRect(0, h * 0.78, w, bh); ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.font = `600 ${Math.round(bh * 0.42)}px ${FONT}`; ctx.fillText('Press the accelerator to start', w / 2, h * 0.78 + bh * 0.64); ctx.textAlign = 'left'; }
+  if (isLive() && !S.started && !SESSION.paused && window.SEEN_ROLE === 'windscreen') { ctx.fillStyle = 'rgba(0,0,0,.45)'; const bh = h * 0.09; ctx.fillRect(0, h * 0.78, w, bh); ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.font = `600 ${Math.round(bh * 0.42)}px ${FONT}`; ctx.fillText('Press the accelerator to start', w / 2, h * 0.78 + bh * 0.64); ctx.textAlign = 'left'; }
   if (false) { ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(0, h * 0.4, w, h * 0.2); ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.font = `700 ${Math.round(h * 0.06)}px ${FONT}`; ctx.fillText('End of route', w / 2, h * 0.5 + h * 0.02); ctx.textAlign = 'left'; }
   if (opts.env === 'rain') { ctx.fillStyle = 'rgba(225,235,250,.3)'; for (let i = 0; i < 140; i++) { const x = (i * 211.7) % w, y = (i * 97.3 + S.t * (25 + (i % 5) * 12) * (h / 600)) % h; ctx.beginPath(); ctx.arc(x, y, (2 + (i % 4)) * w / 1600, 0, 7); ctx.fill(); } }
 }

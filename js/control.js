@@ -31,6 +31,8 @@ document.querySelectorAll('[data-spawn]').forEach(b => b.onclick = () => spawn(b
 document.querySelectorAll('[data-flip]').forEach(b => b.onclick = () => { const k = b.dataset.flip; CS.padFlip = Object.assign({gas:0, brake:0, steer:0}, CS.padFlip || {}); CS.padFlip[k]++; publish(); });
 document.querySelectorAll('[data-env]').forEach(b => b.onclick = () => { CS.env = b.dataset.env; publish(); });
 document.querySelectorAll('[data-enc]').forEach(b => b.onclick = () => { CS.enc = b.dataset.enc; publish(); });
+document.querySelectorAll('[data-cluster]').forEach(b => b.onclick = () => { CS.cluster = b.dataset.cluster; publish(); });
+document.querySelectorAll('[data-icons]').forEach(b => b.onclick = () => { CS.icons = b.dataset.icons; publish(); });
 $('sndIn').onclick = () => { CS.sndIn = !CS.sndIn; publish(); };
 $('sndOut').onclick = () => { CS.sndOut = !CS.sndOut; publish(); };
 $('fov').oninput = e => { CS.fov = +e.target.value; $('fovV').textContent = CS.fov + '°'; publish(); };
@@ -47,7 +49,7 @@ addEventListener('keydown', e => {
 
 function refreshUI(){
   const set = (sel, attr, v) => document.querySelectorAll(sel).forEach(b => b.setAttribute('aria-pressed', String(b.dataset[attr] === String(v))));
-  set('[data-preset]', 'preset', CS.preset); set('[data-drive]', 'drive', CS.drive || 'script'); set('[data-route]', 'route', CS.route || 'L'); $('liveBox').hidden = CS.drive !== 'live'; $('scenarioCard').hidden = CS.drive === 'live'; document.querySelectorAll('[data-mode]').forEach(el => el.hidden = el.dataset.mode !== (CS.drive === 'live' ? 'live' : 'script')); set('[data-env]', 'env', CS.env); set('[data-enc]', 'enc', CS.enc); set('[data-lv]', 'lv', currentOverride());
+  set('[data-preset]', 'preset', CS.preset); set('[data-drive]', 'drive', CS.drive || 'script'); set('[data-route]', 'route', CS.route || 'L'); $('liveBox').hidden = CS.drive !== 'live'; $('scenarioCard').hidden = CS.drive === 'live'; document.querySelectorAll('[data-mode]').forEach(el => el.hidden = el.dataset.mode !== (CS.drive === 'live' ? 'live' : 'script')); set('[data-env]', 'env', CS.env); set('[data-icons]', 'icons', CS.icons || 'on'); set('[data-cluster]', 'cluster', CS.cluster || '2d'); set('[data-enc]', 'enc', CS.enc); set('[data-lv]', 'lv', currentOverride());
   $('sndIn').setAttribute('aria-pressed', String(!!CS.sndIn)); $('sndOut').setAttribute('aria-pressed', String(!!CS.sndOut));
   $('fov').value = CS.fov || 90; $('fovV').textContent = (CS.fov || 90) + '°';
   if (CS.drive === 'live') { $('play').textContent = CS.paused ? 'Resume' : 'Pause'; }
