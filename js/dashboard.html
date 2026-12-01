@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Seen · Instrument cluster</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap">
+<link rel="stylesheet" href="css/display.css?v=24"></head>
+<body>
+<canvas class="screen" id="cv" aria-label="Instrument cluster"></canvas>
+<div id="badge">connecting…</div>
+<button id="tap"><i></i><b>Instrument cluster</b><span>The Seen instrument panel. This screen also plays the Seen sounds, so tap to allow audio.</span><span style="font-size:13px">Tap to start full screen. Double-tap any time to bring this back.</span></button>
+<script src="js/config.js?v=24"></script><script src="js/three-min.js?v=24"></script><script src="js/street3d.js?v=24"></script><script src="js/core.js?v=24"></script><script src="js/sync.js?v=24"></script><script src="js/live.js?v=24"></script><script src="js/cluster3d.js?v=24"></script><script src="js/views.js?v=24"></script>
+<script>bootDisplay('dashboard', ()=>drawClusterScreen(document.getElementById('cv')));</script>
+</body></html>

@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Seen · Wizard console</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap">
+<style>
+/* Wizard console: controls on the left, live previews laid out like the booth on the right. */
+:root{ --bg:#0A0A0E; --tile:#131319; --tile2:#1B1B23; --line:#26262F; --line2:#34343F; --fg:#F2F2F6; --muted:#8C8C9C; --seen:#B44BFF; --seen-soft:#2A1840; --ok:#4FD18B; --warn:#FFB547;
+  --sans:"Manrope",system-ui,-apple-system,"Segoe UI",sans-serif; color-scheme:dark }
+*{box-sizing:border-box} [hidden]{display:none!important}
+html,body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--sans);font-size:14px}
+body{height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:10px 16px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5}
+h1{margin:0;font-size:18px;letter-spacing:-.02em} h1 b{color:var(--seen)}
+.chip{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:4px 10px;border-radius:999px;background:var(--tile2);border:1px solid var(--line2);color:var(--muted)}
+.chip i{width:8px;height:8px;border-radius:50%;background:#555} .chip.on{color:var(--fg)} .chip.on i{background:var(--ok);box-shadow:0 0 6px var(--ok)}
+.chip.warn{color:var(--warn)}
+.sp{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}
+/* two panes that scroll on their own: controls (left, cards in two columns) and the live previews (right, always in view) */
+main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:14px;padding:12px 16px 0}
+.col{display:flex;flex-direction:column;gap:12px;min-width:0;overflow-y:auto;overscroll-behavior:contain;padding-bottom:16px;scrollbar-width:thin}
+.col.ctl{display:block} .ctlcols{column-count:2;column-gap:12px} .ctlcols>.card{break-inside:avoid;margin-bottom:12px}
+@media (max-width:1250px){ main{grid-template-columns:minmax(330px,.8fr) minmax(0,1fr)} .ctlcols{column-count:1} }
+@media (max-width:900px){ body{height:auto;overflow:visible} main{grid-template-columns:1fr} .col{overflow:visible} }
+.card{background:var(--tile);border:1px solid var(--line);border-radius:16px;padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+.lab{font-size:10.5px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);font-weight:700}
+.row{display:flex;flex-wrap:wrap;gap:6px}
+button{font:inherit;font-size:12.5px;font-weight:600;color:var(--fg);background:var(--tile2);border:1px solid var(--line2);border-radius:10px;padding:7px 11px;cursor:pointer}
+button:hover{border-color:#4a4a58} button:focus-visible{outline:2px solid var(--seen);outline-offset:2px}
+button[aria-pressed="true"]{background:var(--seen);border-color:var(--seen);color:#fff}
+button.big{font-size:15px;padding:11px 18px;border-radius:12px} button.primary{background:var(--seen);border-color:var(--seen)}
+.clock{display:flex;align-items:baseline;gap:10px} .clock b{font-size:34px;font-variant-numeric:tabular-nums;letter-spacing:-.02em} .clock span{color:var(--muted)}
+.lv{display:grid;grid-template-columns:repeat(3,1fr);gap:6px} .lv button{padding:9px 6px} .lv button small{display:block;font-weight:500;opacity:.75;font-size:10.5px}
+.lv button.l4[aria-pressed="true"]{background:#E5322D;border-color:#E5322D}
+.state{font-size:13px;line-height:1.45;color:#D8D8E2} .state b{color:var(--fg)}
+input[type=range]{accent-color:var(--seen);width:100%}
+.prev{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:stretch}
+.pv{position:relative;background:#000;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.pv canvas{display:block;width:100%;height:100%}
+.pv span{position:absolute;left:8px;top:6px;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;font-weight:700;color:#fff;background:rgba(0,0,0,.55);padding:2px 7px;border-radius:6px}
+.pv.ws{height:260px;flex:none} .pv.mi{aspect-ratio:2360/1640} .pv.da{aspect-ratio:2576/1080;flex:none}
+details.logic>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:10px} details.logic>summary::-webkit-details-marker{display:none}
+details.logic>summary::before{content:'▸';color:var(--muted);font-size:11px;transition:transform .15s} details.logic[open]>summary::before{transform:rotate(90deg)}
+details.logic>summary .hint{margin-left:auto} details.logic[open]{gap:8px}
+.lower{display:grid;grid-template-columns:1fr;gap:12px}
+table{width:100%;border-collapse:collapse;font-size:12.5px} td,th{padding:5px 6px;border-bottom:1px solid var(--line);text-align:left} th{color:var(--muted);font-weight:600;font-size:11px}
+.lvl{padding:1px 7px;border-radius:999px;border:1px solid var(--line2);font-size:11px} .lvl.l1{border-color:#7A4FA8} .lvl.l2{background:#3A2257} .lvl.l3{background:var(--seen)} .lvl.l4{background:#E5322D}
+ol#log{margin:0;padding-left:0;list-style:none;font-size:12px;color:#C9C9D4;max-height:180px;overflow:auto;display:flex;flex-direction:column;gap:3px}
+.links{display:grid;grid-template-columns:auto 1fr auto auto;gap:6px 8px;align-items:center;font-size:12px}
+.links code{font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.links button{padding:4px 8px;font-size:11.5px}
+kbd{font:inherit;font-size:11px;padding:1px 5px;border:1px solid var(--line2);border-radius:5px;color:var(--muted)}
+.hint{font-size:11.5px;color:var(--muted);line-height:1.5;margin:0}
+.gauges{display:grid;grid-template-columns:auto 1fr auto;gap:5px 8px;align-items:center;font-size:12px;margin-top:6px}
+.gauges i{display:block;height:8px;border-radius:4px;background:var(--tile2);border:1px solid var(--line2);position:relative;overflow:hidden}
+.gauges em{position:absolute;top:0;bottom:0;background:var(--seen)} .gauges b{font-variant-numeric:tabular-nums;font-weight:600;min-width:5ch;text-align:right}
+</style></head>
+<body>
+<header>
+  <h1>Seen <b>Wizard</b></h1>
+  <span class="chip" id="conn">connecting…</span>
+  <span class="chip">room <b id="roomName" style="margin-left:4px">booth</b></span>
+  <div class="sp" id="devs"></div>
+</header>
+<main>
+  <div class="col ctl"><div class="ctlcols">
+    <section class="card">
+      <span class="lab">Run</span>
+      <div class="clock"><b id="clock">0.0 s</b><span id="runState">Ready</span></div>
+      <div class="row"><button class="big primary" id="play">Start</button><button class="big" id="restart">Restart</button></div>
+      <div class="hint"><kbd>Space</kbd> start / pause · <kbd>R</kbd> restart · <kbd>0</kbd>–<kbd>4</kbd> force a level · <kbd>A</kbd> back to automatic · <kbd>C</kbd> <kbd>V</kbd> <kbd>P</kbd> add road users</div>
+    </section>
+    <section class="card">
+      <span class="lab">Driving</span>
+      <div class="row"><button data-drive="script">Scripted</button><button data-drive="live">Participant drives (wheel)</button></div>
+      <div id="liveBox" hidden>
+        <p class="hint" id="liveStat">Waiting for the windscreen computer…</p>
+        <p class="hint">The drive starts when the participant presses the accelerator. The street starts empty so they can get used to the wheel; add road users below when they're ready. Pause and Restart work as usual.</p>
+        <div class="gauges" id="gauges"></div>
+        <div class="row" style="margin-top:6px"><button data-flip="brake">Flip brake</button><button data-flip="gas">Flip accelerator</button><button data-flip="steer">Flip steering</button></div>
+        <span class="lab" style="margin-top:8px;display:block">Navigation · next turn</span>
+        <div class="row" style="margin-top:6px"><button data-route="S">↑ Straight</button><button data-route="L">↰ Next left</button><button data-route="R">↱ Next right</button></div>
+        <p class="hint">A 7 × 7 city grid of two-way streets (parking · bike lane · oncoming lane | your lane · bike lane · parking), a junction every 110 m, closed by a wall of buildings so every street ends in a dead end. Left and right turns work at every junction; the cluster arrow shows the turn you pick here. The car keeps its lane; turning the wheel in the last ~20 m before a junction makes the turn. At a dead end the car stops: press Restart. Indicators: wheel buttons, or Q / E on the windscreen keyboard.</p>
+      </div>
+    </section>
+    <section class="card" id="scenarioCard">
+      <span class="lab">Scenario</span>
+      <div class="lab" style="font-size:10px;margin-top:2px">Cyclist</div>
+      <div class="row"><button data-preset="alongside">Alongside</button><button data-preset="turnNo">Right turn · no reaction</button><button data-preset="turnYes">Right turn · driver slows</button></div>
+      <div class="lab" style="font-size:10px">Pedestrian</div>
+      <div class="row"><button data-preset="pedOut">Steps out</button><button data-preset="pedYield">Waiting · car yields</button></div>
+      <div class="lab" style="font-size:10px">Several road users</div>
+      <div class="row"><button data-preset="both">Cyclist + pedestrian</button><button data-preset="carBike">Car passing left · cyclist right</button></div>
+      <div class="lab" style="font-size:10px">Explore</div>
+      <div class="row"><button data-preset="explore">Level explorer (static)</button></div>
+    </section>
+    <section class="card">
+      <span class="lab">Seen level · wizard</span>
+      <div class="lv">
+        <button data-lv="-1" aria-pressed="true">Auto<small>system decides</small></button>
+        <button data-lv="0">0<small>Baseline</small></button>
+        <button data-lv="1">1<small>Aware</small></button>
+        <button data-lv="2">2<small>Caution</small></button>
+        <button data-lv="3">3<small>Urgent</small></button>
+        <button data-lv="4" class="l4">!<small>Failsafe</small></button>
+      </div>
+      <p class="state" id="stateDesc">—</p>
+    </section>
+    <section class="card">
+      <span class="lab">Add road users · placed relative to the car</span>
+      <div class="lab" style="font-size:10px">Cyclists</div>
+      <div class="row" data-mode="script"><button data-spawn="cycBehindL">From behind · left <kbd>C</kbd></button><button data-spawn="cycAheadL">Slow, ahead · left</button><button data-spawn="cycBehindR">From behind · right <kbd>V</kbd></button></div>
+      <div class="row" data-mode="live"><button data-spawn="cycBikeBehind">From behind · bike lane <kbd>C</kbd></button><button data-spawn="cycSplitBehind">From behind · centre line <kbd>V</kbd></button></div>
+      <div class="row" data-mode="live"><button data-spawn="cycBikeAhead">Slow, ahead · bike lane</button><button data-spawn="cycSplitAhead">Slow, ahead · centre line</button></div>
+      <div class="lab" style="font-size:10px">Pedestrians</div>
+      <div class="row"><button data-spawn="pedR">Crosses from right</button><button data-spawn="pedL">Crosses from left</button><button data-spawn="pedRand">Random <kbd>P</kbd></button></div>
+      <div class="row"><button data-spawn="pedCornerL">At next left corner</button><button data-spawn="pedCornerR">At next right corner</button><button data-spawn="clear">Clear all</button></div>
+      <p class="hint">Corner pedestrians start crossing the side street when the car is about 24 m away, so they meet a turning driver.</p>
+    </section>
+    <section class="card">
+      <span class="lab">Conditions</span>
+      <div class="row"><button data-env="day">Day</button><button data-env="night">Night</button><button data-env="rain">Rain</button></div>
+      <span class="lab">Mirror cue</span>
+      <div class="row"><button data-enc="seen">Seen · dot path</button><button data-enc="line">Seen · light line</button><button data-enc="extent">A · Extent</button><button data-enc="motion">B · Motion</button><button data-enc="icon">C · Icon</button></div>
+      <span class="lab">Cluster view (A/B)</span>
+      <div class="row"><button data-cluster="2d">2D · top view</button><button data-cluster="3d">3D · perspective (V4)</button></div>
+      <span class="lab">Cluster icons (Danger + Imminent)</span>
+      <div class="row"><button data-icons="on">Icons on</button><button data-icons="off">Colour only</button></div>
+      <span class="lab">Sound on the cluster screen</span>
+      <div class="row"><button id="sndIn">Inside chime</button><button id="sndOut">Outside sound</button></div>
+      <span class="lab">Windscreen field of view · <span id="fovV">90°</span></span>
+      <input type="range" id="fov" min="60" max="120" value="90" aria-label="Windscreen field of view">
+    </section>
+    <section class="card">
+      <span class="lab">Screen links</span>
+      <div class="links" id="links"></div>
+      <p class="hint">Open each link on its device, tap the screen, done. Every screen in this room follows this console.</p>
+    </section>
+  </div></div>
+  <div class="col">
+    <div class="pv ws"><canvas id="pvWs"></canvas><span>Monitor · windscreen</span></div>
+    <div class="pv da"><canvas id="pvD"></canvas><span>Instrument cluster</span></div>
+    <div class="prev">
+      <div class="pv mi"><canvas id="pvL"></canvas><span>iPad · mirror L</span></div>
+      <div class="pv mi"><canvas id="pvR"></canvas><span>iPad · mirror R</span></div>
+    </div>
+    <details class="card logic" id="logicBox">
+      <summary><span class="lab">Seen logic · log</span><span class="hint" id="logicSum"></span></summary>
+      <table><thead><tr><th>User</th><th>Where</th><th>In path</th><th>Reacting</th><th>Level</th></tr></thead><tbody id="logic"></tbody></table>
+      <span class="lab">Log</span>
+      <ol id="log"></ol>
+    </details>
+  </div>
+</main>
+<script src="js/config.js?v=24"></script><script src="js/three-min.js?v=24"></script><script src="js/street3d.js?v=24"></script><script src="js/core.js?v=24"></script><script src="js/sync.js?v=24"></script><script src="js/live.js?v=24"></script><script src="js/cluster3d.js?v=24"></script><script src="js/views.js?v=24"></script>
+<script src="js/control.js?v=24"></script>
+</body></html>
