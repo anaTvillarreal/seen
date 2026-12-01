@@ -33,11 +33,14 @@ button.big{font-size:15px;padding:11px 18px;border-radius:12px} button.primary{b
 .lv button.l4[aria-pressed="true"]{background:#E5322D;border-color:#E5322D}
 .state{font-size:13px;line-height:1.45;color:#D8D8E2} .state b{color:var(--fg)}
 input[type=range]{accent-color:var(--seen);width:100%}
-.prev{display:grid;grid-template-columns:1fr 2.6fr 1fr;gap:10px;align-items:stretch}
+.prev{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:stretch}
 .pv{position:relative;background:#000;border:1px solid var(--line);border-radius:12px;overflow:hidden}
 .pv canvas{display:block;width:100%;height:100%}
 .pv span{position:absolute;left:8px;top:6px;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;font-weight:700;color:#fff;background:rgba(0,0,0,.55);padding:2px 7px;border-radius:6px}
-.pv.ws{aspect-ratio:21/8} .pv.mi{aspect-ratio:330/290} .pv.da{aspect-ratio:2576/1080;align-self:center}
+.pv.ws{height:260px;flex:none} .pv.mi{aspect-ratio:2360/1640} .pv.da{aspect-ratio:2576/1080;flex:none}
+details.logic>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:10px} details.logic>summary::-webkit-details-marker{display:none}
+details.logic>summary::before{content:'▸';color:var(--muted);font-size:11px;transition:transform .15s} details.logic[open]>summary::before{transform:rotate(90deg)}
+details.logic>summary .hint{margin-left:auto} details.logic[open]{gap:8px}
 .lower{display:grid;grid-template-columns:1fr;gap:12px}
 table{width:100%;border-collapse:collapse;font-size:12.5px} td,th{padding:5px 6px;border-bottom:1px solid var(--line);text-align:left} th{color:var(--muted);font-weight:600;font-size:11px}
 .lvl{padding:1px 7px;border-radius:999px;border:1px solid var(--line2);font-size:11px} .lvl.l1{border-color:#7A4FA8} .lvl.l2{background:#3A2257} .lvl.l3{background:var(--seen)} .lvl.l4{background:#E5322D}
@@ -135,21 +138,19 @@ kbd{font:inherit;font-size:11px;padding:1px 5px;border:1px solid var(--line2);bo
   </div></div>
   <div class="col">
     <div class="pv ws"><canvas id="pvWs"></canvas><span>Monitor · windscreen</span></div>
+    <div class="pv da"><canvas id="pvD"></canvas><span>Instrument cluster</span></div>
     <div class="prev">
       <div class="pv mi"><canvas id="pvL"></canvas><span>iPad · mirror L</span></div>
-      <div class="pv da"><canvas id="pvD"></canvas><span>Instrument cluster</span></div>
       <div class="pv mi"><canvas id="pvR"></canvas><span>iPad · mirror R</span></div>
     </div>
-    <div class="lower">
-      <section class="card">
-        <span class="lab">Seen logic</span>
-        <table><thead><tr><th>User</th><th>Where</th><th>In path</th><th>Reacting</th><th>Level</th></tr></thead><tbody id="logic"></tbody></table>
-        <span class="lab">Log</span>
-        <ol id="log"></ol>
-      </section>
-    </div>
+    <details class="card logic" id="logicBox">
+      <summary><span class="lab">Seen logic · log</span><span class="hint" id="logicSum"></span></summary>
+      <table><thead><tr><th>User</th><th>Where</th><th>In path</th><th>Reacting</th><th>Level</th></tr></thead><tbody id="logic"></tbody></table>
+      <span class="lab">Log</span>
+      <ol id="log"></ol>
+    </details>
   </div>
 </main>
-<script src="js/config.js?v=20"></script><script src="js/three-min.js?v=20"></script><script src="js/street3d.js?v=20"></script><script src="js/core.js?v=20"></script><script src="js/sync.js?v=20"></script><script src="js/live.js?v=20"></script><script src="js/cluster3d.js?v=20"></script><script src="js/views.js?v=20"></script>
-<script src="js/control.js?v=20"></script>
+<script src="js/config.js?v=22"></script><script src="js/three-min.js?v=22"></script><script src="js/street3d.js?v=22"></script><script src="js/core.js?v=22"></script><script src="js/sync.js?v=22"></script><script src="js/live.js?v=22"></script><script src="js/cluster3d.js?v=22"></script><script src="js/views.js?v=22"></script>
+<script src="js/control.js?v=22"></script>
 </body></html>

@@ -128,7 +128,7 @@ function drawClusterScreen(cv){
 }
 
 // ---------- side mirror (housing photo + live glass + Seen cue) ----------
-const MREG = {L: {x: 0, y: 330, w: 330, h: 290}, R: {x: 2246, y: 330, w: 330, h: 290}};
+const MREG = {L: {x: 0, y: 364, w: 330, h: 229}, R: {x: 2246, y: 364, w: 330, h: 229}};   // tight crop around the mirror housing, shaped like the booth iPads (2360 × 1640)
 function drawMirrorScreen(cv, side, maxW){
   const e = ENV[opts.env], R = MREG[side];
   const sc0 = Math.min(cv.width / R.w, cv.height / R.h); const W = Math.max(160, Math.min(maxW || 900, Math.round(MGEOM[side].gw * sc0))), H = Math.round(W * MGEOM[side].gh / MGEOM[side].gw);

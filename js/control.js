@@ -103,3 +103,9 @@ function frame(now){
   requestAnimationFrame(frame);
 }
 applySession(CS); refreshUI(); requestAnimationFrame(frame);
+
+// Seen logic panel: collapsible, remembers its state on this computer; shows a short summary while closed
+(()=>{ const box=document.getElementById('logicBox'); if(!box) return; try{ box.open=localStorage.getItem('seenLogicOpen')==='1'; }catch(_){}
+  box.addEventListener('toggle',()=>{ try{ localStorage.setItem('seenLogicOpen',box.open?'1':'0'); }catch(_){} });
+  setInterval(()=>{ if(box.open||typeof S==='undefined'||!S) return; const n=(S.users||[]).length, lv=['Baseline','Aware','Caution','Urgent','Failsafe'][S.top||0];
+    document.getElementById('logicSum').textContent=`${n} road user${n===1?'':'s'} · ${lv}`; },500); })();
