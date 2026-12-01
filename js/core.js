@@ -9,13 +9,14 @@ const SIDE_STREET = {y0:46, y1:54};
 // Intersections along the main street (dir -1 left only, 1 right only, 0 both). The first is the scripted left turn.
 const INTERS = [{y0:46,y1:54,dir:-1},{y0:150,y1:158,dir:0},{y0:262,y1:270,dir:1},{y0:380,y1:388,dir:0},{y0:505,y1:513,dir:-1},{y0:630,y1:638,dir:0},{y0:760,y1:768,dir:1},{y0:890,y1:898,dir:0},{y0:1010,y1:1018,dir:0}];
 const atInter = (y, side, m) => INTERS.some(I => (side===0 || I.dir===0 || I.dir===side) && y > I.y0-(m||0) && y < I.y1+(m||0));
-// Participant-drives world: a finite city grid of two-way streets (GRID.N × GRID.N, GRID.B m apart), closed by a wall of
-// buildings (GRID.EXT m past the last junction) so every street ends in a dead end. Each street, seen from the driver
+// Participant-drives world: a finite city grid of two-way streets (GRID.N × GRID.N, GRID.B m apart). There are no dead ends:
+// every street stops at the outermost street, which runs round the city like a ring road, with buildings behind it.
+// At the end of a street the car follows the bend by itself (no turn needed from the driver). Each street, seen from the driver
 // (lateral l measured from the centre of the driver's lane, to the right of travel):
 // parking | bike lane | oncoming lane | centre line | your lane | bike lane | parking. Every junction allows left and right.
 const LV = {ego:1.6, road:[-8.8,5.6], centre:-1.6, oncoming:-3.2, split:-1.6, bike:[1.6,3.4], bikeX:2.5, parkX:4.5, walkL:-10.6, walkR:7.4, walk:5.6,
   bikes:[[1.6,3.4],[-6.6,-4.8]], solid:[1.6,3.4,-4.8,-6.6], parks:[[4.5,1],[-7.7,-1]]};
-const GRID = {N:7, B:110, EXT:34};
+const GRID = {N:7, B:110, EXT:8};   // EXT: how far the asphalt runs past the outermost junction (just its kerb)
 const PHYS = []; for(let k=0;k<GRID.N;k++){ PHYS.push({t:'v',k,d:1}); PHYS.push({t:'h',k,d:1}); }
 const ROADS = PHYS;
 const AVE = ['Via Dante','Via Torino','Corso Magenta','Via Brera','Corso Garibaldi','Via Manzoni','Corso Venezia'], STR = ['Via Meravigli','Via Orefici','Via Cordusio','Via Broletto','Via Pontaccio','Via Solferino','Via Moscova'];
@@ -108,18 +109,24 @@ function doSpawn(s,e){ const c=s.car, v=c.v, R=rng(e.seed||7), clamp=(a,lo,hi)=>
   const ahead = clamp(v*2.8+6, 12, 32), fromBehind = clamp(v+1.6, 6, 8.5), slow = clamp(v*0.55,3.2,5);
   if(LW){ const Rd=c.road, p=toRoad(Rd,c.x,c.y), f=roadF(Rd), r=roadR(Rd), at=(ds,l)=>fromRoad(Rd,p.s+ds,l);
     const cyc=(ds,l,sp)=>{ const q=at(ds,l); addUserAt(s,'cyclist',q[0],q[1],f[0]*sp,f[1]*sp,{vmax:sp}); };
+    // how far ahead to put a crossing pedestrian: they reach your lane a little before you get there (k<1 → a bit earlier),
+    // never closer than 22 m so they are always in view ahead, and never inside a junction (no kerb there)
+    const pedAhead=(fromRight,sp,k)=>{ const walkTo=fromRight?LV.walkR:-LV.walkL, eta=walkTo/sp; let d=clamp(Math.max(v,2)*eta*(k||0.85)+8,22,80);
+      const J=junctionsOf(Rd).find(J=>p.s+d>J.band[0]-3 && p.s+d<J.band[1]+3); if(J) d=J.band[1]+3-p.s; return d; };
     const ped=(ds,fromRight,sp)=>{ const q=at(ds,fromRight?LV.walkR:LV.walkL), k=fromRight?-1:1; addUserAt(s,'pedestrian',q[0],q[1],r[0]*k*sp,r[1]*k*sp,{state:'walking',walk:LV.walkR-LV.walkL}); };
     switch(e.type){
       case 'cycBikeBehind': cyc(-14,LV.bikeX,fromBehind); break;
       case 'cycSplitBehind': cyc(-14,LV.split,fromBehind); break;
       case 'cycBikeAhead': cyc(18,LV.bikeX,slow); break;
       case 'cycSplitAhead': cyc(18,LV.split,slow); break;
-      case 'pedR': ped(ahead,true,1.5); break;
-      case 'pedL': ped(ahead,false,1.5); break;
-      case 'pedRand': { const right=R()<0.5, run=R()<0.3, sp=run?2.6:1.1+R()*0.7, d=clamp(v*(2.0+R()*2.2)+5+R()*6,10,38); ped(d,right,sp); pushLog(`Wizard: random pedestrian, ${right?'right':'left'}, ${Math.round(d)} m ahead${run?', running':''}`); return; }
-      case 'pedCornerL': case 'pedCornerR': { const sd=e.type==='pedCornerL'?-1:1, J=nextJunctionOn(Rd,p.s,8);
-        if(!J){ pushLog('Wizard: no corner ahead'); return; }
-        const q=fromRoad(Rd,J.band[0]-1.4,sd<0?LV.walkL+0.4:LV.walkR-0.4); addUserAt(s,'pedestrian',q[0],q[1],0,0,{state:'corner',go:[f[0]*1.3,f[1]*1.3],walk:J.band[1]-J.band[0]+2.8}); break; }
+      case 'pedR': ped(pedAhead(true,1.5),true,1.5); break;
+      case 'pedL': ped(pedAhead(false,1.5),false,1.5); break;
+      case 'pedRand': { const right=R()<0.5, run=R()<0.3, sp=run?2.6:1.1+R()*0.7, d=pedAhead(right,sp,0.7+R()*0.4); ped(d,right,sp); pushLog(`Wizard: random pedestrian, ${right?'right':'left'}, ${Math.round(d)} m ahead${run?', running':''}`); return; }
+      case 'pedCornerL': case 'pedCornerR': { const sd=e.type==='pedCornerL'?-1:1, J=nextJunctionOn(Rd,p.s,18);
+        if(!J){ pushLog('Wizard: no corner far enough ahead (the street ends)'); return; }
+        const q=fromRoad(Rd,J.band[0]-1.2,sd<0?LV.walkL+0.6:LV.walkR-0.6);
+        addUserAt(s,'pedestrian',q[0],q[1],0,0,{state:'corner',go:[f[0]*1.3,f[1]*1.3],walk:J.band[1]-J.band[0]+2.4,cornerS:J.band[0],cornerRoad:Rd});
+        pushLog(`Wizard: pedestrian waiting at the ${sd<0?'left':'right'} corner, ${Math.round(J.band[0]-p.s)} m ahead`); return; }
       default: return; }
     pushLog('Wizard: '+(SPAWN_NAMES[e.type]||e.type)); return; }
   const PX = {pedR:2.6, pedL:-6.2, cornerL:-5.2, cornerR:5.2};
@@ -143,7 +150,13 @@ Object.assign(SPAWN_NAMES, SPAWN_NAMES2);
 function planTurn(c,dir,maxAhead){ const Rd=c.road; if(!Rd) return null; const p=toRoad(Rd,c.x,c.y), Rr=dir<0?9:6;
   for(const J of junctionsOf(Rd)){ const to=turnRoad(Rd,J.Q,dir), laneS=toRoad(Rd,...fromRoad(to,0,0)).s;
     if(laneS-p.s<Rr+0.3) continue; if(laneS-p.s>maxAhead) return null;
-    return {dir, J, laneS, R:Rr, phase:'approach', from:Rd, to, th0:headingOf(Rd)}; }
+    const jPt=fromRoad(Rd,J.s,-LV.ego), sj=toRoad(to,jPt[0],jPt[1]).s, blocked=roadEnd(to)-sj<HALF+4;   // that way is outside the city
+    return {dir, J, laneS, R:Rr, phase:'approach', from:Rd, to, th0:headingOf(Rd), blocked}; }
+  return null; }
+// at the end of a street (the ring road ahead), the car follows the bend: the driver's chosen side, else the route side, else right
+function autoBend(s,c){ const p=toRoad(c.road,c.x,c.y); if(roadEnd(c.road)-p.s>HALF+40) return null;
+  const pref=(CTRL.wheel<-0.1||CTRL.sig==='L')?-1:(CTRL.wheel>0.1||CTRL.sig==='R')?1:((typeof SESSION!=='undefined'&&SESSION.route==='L')?-1:1);
+  for(const dir of [pref,-pref]){ const P=planTurn(c,dir,22); if(P && !P.blocked && P.J.s>roadEnd(c.road)-HALF-12) return P; }
   return null; }
 function liveSteer(s,dt){ const c=s.car, w=CTRL.wheel||0, ease=k=>Math.min(1,dt*k); if(!c.road) return;
   const T=c.turn;
@@ -152,7 +165,12 @@ function liveSteer(s,dt){ const c=s.car, w=CTRL.wheel||0, ease=k=>Math.min(1,dt*
     if(s.sigBlock && Math.abs(w)<0.1) s.sigBlock=false;   // after a turn, wait for the wheel to come back before signalling again
     if(Math.abs(w)>0.18 && !s.sigBlock){ const sd=w<0?'L':'R'; if(CTRL.sig!==sd){ CTRL.sig=sd; s.autoSig=true; } s.sigHold=s.t; }
     else if(s.autoSig && !T && s.t-(s.sigHold||0)>1.5){ CTRL.sig=null; s.autoSig=false; }
-    if(!T && Math.abs(w)>0.22){ const dir=w<0?-1:1, P=planTurn(c,dir,22);
+    if(!T && Math.abs(w)<=0.22){ const P=autoBend(s,c);
+      if(P){ const vc=Object.assign({},c,{turn:P,v:Math.max(c.v,3)}); let hit=null;
+        s.users.forEach(u=>{ if(u.kind==='car'||hit) return; const tt=predictHitLive(vc,u,4); if(tt!==null && tt<3.5) hit=u; });
+        if(!hit){ c.turn=P; CTRL.sig=P.dir<0?'L':'R'; s.autoSig=true; s.sigHold=s.t; pushLog(`End of the street: the car follows the bend ${P.dir<0?'left':'right'} into ${roadName(P.to)}`); }
+        else s.turnBlock={t:s.t, dir:P.dir, id:hit.id}; } }
+    if(!T && !c.turn && Math.abs(w)>0.22){ const dir=w<0?-1:1, P=planTurn(c,dir,22);
       if(P && !P.blocked){ const vc=Object.assign({},c,{turn:P,v:Math.max(c.v,3)}); let hit=null;
         s.users.forEach(u=>{ if(u.kind==='car'||hit) return; const tt=predictHitLive(vc,u,4); if(tt!==null && tt<3.5) hit=u; });
         if(hit){ if(!s.turnBlock || s.t-s.turnBlock.t>2.6) pushLog(`Seen holds the lane: turn blocked, <b>${hit.kind}</b> crossing`); s.turnBlock={t:s.t, dir, id:hit.id}; }
@@ -320,7 +338,7 @@ function step(dt){
   else if(c.brake) a = (inp.hold?-2.5:-4.5);
   else if(c.gas) a = s.pedalPush ? 0.8 : 2.2;
   else if(inp.coast) a = -0.6;
-  if(c.road){ const left=roadLeft(c); if(left!==null && left < c.v*c.v/(2*4)+1){ a=Math.min(a, left<0.3?-12:-c.v*c.v/(2*Math.max(left,0.3))); if(!s.endLogged){ s.endLogged=true; pushLog('Dead end: the car stops at the wall. Press Restart to drive again'); } } else s.endLogged=false; }
+  if(c.road){ const left=roadLeft(c); if(left!==null && left < c.v*c.v/(2*4)+1){ a=Math.min(a, left<0.3?-12:-c.v*c.v/(2*Math.max(left,0.3))); if(!s.endLogged){ s.endLogged=true; pushLog('End of the street: the car stopped (the bend was held for a road user). Steer left or right to continue'); } } else s.endLogged=false; }
   if(inp.hold && c.v<0.3) { c.v=0; a=0; }
   c.v = Math.max(0, Math.min(14, c.v + a*dt));
   c.vHist.push(c.v); if(c.vHist.length>40) c.vHist.shift();
@@ -339,7 +357,8 @@ function step(dt){
   s.users.forEach(u=>{
     if(u.kind==='pedestrian'){
       if(u.state==='waiting'){ const r=rel(c,u); if(c.v<0.4 && r.ry>0 && r.ry<14){ u.state='walking'; if(c.road){ const rr=roadR(c.road); u.vx=-rr[0]*1.4; u.vy=-rr[1]*1.4; } else u.vx=-1.4; pushLog('Pedestrian starts crossing'); } }
-      if(u.state==='corner'){ if(Math.hypot(u.x-c.x,u.y-c.y)<24){ u.state='walking'; if(u.go){ u.vx=u.go[0]; u.vy=u.go[1]; } else u.vy=1.3; pushLog('Pedestrian starts crossing at the corner'); } }
+      if(u.state==='corner'){ const dd=(u.cornerRoad&&c.road&&c.road.t===u.cornerRoad.t&&c.road.k===u.cornerRoad.k&&c.road.d===u.cornerRoad.d)? u.cornerS-toRoad(c.road,c.x,c.y).s : Math.hypot(u.x-c.x,u.y-c.y);
+        if(dd<Math.max(10,Math.max(c.v,3)*4) || dd<0){ u.state='walking'; if(u.go){ u.vx=u.go[0]; u.vy=u.go[1]; } else u.vy=1.3; pushLog('Pedestrian starts crossing at the corner'); } }
       if(u.walk!==undefined && u.state==='walking'){ u.walk-=Math.hypot(u.vx,u.vy)*dt; if(u.walk<=0){ u.vx=0; u.vy=0; u.state='done'; } }
       if(!c.road){ if(u.x<-7 && u.vx<0){ u.vx=0; } if(u.x>7 && u.vx>0){ u.vx=0; } } if(u.endY!==undefined && u.y>=u.endY){ u.vy=0; }
     }
@@ -810,7 +829,7 @@ function syncPeople(st){ const seen={};
   S.users.forEach(u=>{ if(u.kind==='car') return; seen[u.id]=1; let M=st.people[u.id];
     if(!M){ M=st.makePerson3D(u.kind, parseInt(String(u.id).replace(/\D/g,''))||1); M.dist=0; M.lx=u.x; M.ly=u.y; st.scene.add(M.g); st.people[u.id]=M; }
     const dx=u.x-M.lx, dy=u.y-M.ly, d=Math.hypot(dx,dy); if(d<3) M.dist+=d; M.lx=u.x; M.ly=u.y;
-    const sp=Math.hypot(u.vx||0,u.vy||0); if(sp>0.15) M.head=Math.atan2(u.vx||0,u.vy||0); else if(M.head===undefined) M.head=(u.kind==='pedestrian'&&u.state==='waiting')?-Math.PI/2:(u.kind==='pedestrian'&&u.state==='corner'?0:0);
+    const sp=Math.hypot(u.vx||0,u.vy||0); if(sp>0.15) M.head=Math.atan2(u.vx||0,u.vy||0); else if(M.head===undefined) M.head=(u.kind==='pedestrian'&&u.state==='waiting')?-Math.PI/2:(u.kind==='pedestrian'&&u.state==='corner'&&u.go?Math.atan2(u.go[0],u.go[1]):0);
     M.g.position.set(u.x,0,-u.y); M.g.rotation.y=-M.head; st.posePerson3D(M,M.dist,sp>0.15); M.g.visible=true; });
   Object.keys(st.people).forEach(id=>{ if(!seen[id]){ st.scene.remove(st.people[id].g); delete st.people[id]; } }); }
 function carPose(c,lx,ly){ const sn=Math.sin(c.theta), cs=Math.cos(c.theta); return [c.x+lx*cs+ly*sn, c.y-lx*sn+ly*cs]; }

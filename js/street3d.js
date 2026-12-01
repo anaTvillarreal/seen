@@ -64,22 +64,39 @@ window.SeenStreet3D = (function(){
     carGeo.body=new T.ExtrudeGeometry(s,{depth:1.62,bevelEnabled:true,bevelThickness:0.07,bevelSize:0.06,bevelSegments:3,curveSegments:10}); carGeo.body.translate(0,0,-0.81);
     const w=new T.Shape(); w.moveTo(-1.56,1.08); w.lineTo(-1.38,1.44); w.lineTo(0.28,1.48); w.quadraticCurveTo(0.5,1.46,0.78,1.1); w.lineTo(-1.56,1.08);
     carGeo.glass=new T.ExtrudeGeometry(w,{depth:1.76,bevelEnabled:false}); carGeo.glass.translate(0,0,-0.88);
-    carGeo.wheel=new T.CylinderGeometry(0.31,0.31,0.22,22); carGeo.wheel.rotateX(Math.PI/2);
+    carGeo.wheel=new T.CylinderGeometry(0.31,0.31,0.22,28); carGeo.wheel.rotateX(Math.PI/2);
+    carGeo.rim=new T.CylinderGeometry(0.2,0.2,0.235,20); carGeo.rim.rotateX(Math.PI/2);
+    carGeo.hub=new T.CylinderGeometry(0.07,0.07,0.245,12); carGeo.hub.rotateX(Math.PI/2);
+    carGeo.sill=new T.BoxGeometry(2.3,0.12,1.66); carGeo.bumper=new T.BoxGeometry(0.16,0.2,1.6);
     carGeo.light=new T.BoxGeometry(0.06,0.13,0.32); carGeo.mirror=new T.BoxGeometry(0.22,0.14,0.2);
+    carGeo.blob=new T.PlaneGeometry(4.7,2.3); carGeo.blob.rotateX(-Math.PI/2);
     return carGeo; }
-  const glassMat=new T.MeshStandardMaterial({color:0x0d1015,roughness:0.08,metalness:0.7});
-  const tyreMat=new T.MeshStandardMaterial({color:0x111113,roughness:0.85});
+  // soft contact shadow under each car (cheap ambient occlusion; no shadow map needed)
+  const blobMat=new T.MeshBasicMaterial({map:canvasTex(128,64,(g)=>{ g.save(); g.scale(1,0.5); const r=g.createRadialGradient(64,64,2,64,64,64); r.addColorStop(0,'rgba(0,0,0,0.75)'); r.addColorStop(0.55,'rgba(0,0,0,0.42)'); r.addColorStop(1,'rgba(0,0,0,0)'); g.fillStyle=r; g.fillRect(0,0,128,128); g.restore(); }),transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2});
+  const glassMat=new T.MeshPhysicalMaterial({color:0x10161e,roughness:0.03,metalness:0.2,clearcoat:1,clearcoatRoughness:0.02});
+  const rimMat=new T.MeshStandardMaterial({color:0x9ea3aa,roughness:0.28,metalness:0.9}), trimMat=new T.MeshStandardMaterial({color:0x1b1c1f,roughness:0.7,metalness:0.1});
+  const tyreMat=new T.MeshStandardMaterial({color:0x151517,roughness:0.92});
   const tailMat=new T.MeshStandardMaterial({color:0x5a0d0d,emissive:0xff2a20,emissiveIntensity:0.6});
   const headMat=new T.MeshStandardMaterial({color:0xdddddd,emissive:0xfff3dc,emissiveIntensity:0.3});
   function makeCar(color){ const G=carGeometries(); const grp=new T.Group(), inner=new T.Group(); inner.rotation.y=Math.PI/2; grp.add(inner);
-    const bodyMat=new T.MeshStandardMaterial({color,metalness:0.45,roughness:0.32});
+    const bodyMat=new T.MeshPhysicalMaterial({color,metalness:0.5,roughness:0.42,clearcoat:1,clearcoatRoughness:0.07});
     const add=(geo,mat,x,y,z)=>{ const m=new T.Mesh(geo,mat); m.position.set(x,y,z); m.castShadow=true; m.receiveShadow=true; inner.add(m); return m; };
     add(G.body,bodyMat,0,0,0); add(G.glass,glassMat,0,0,0);
-    [[1.3,0.86],[1.3,-0.86],[-1.3,0.86],[-1.3,-0.86]].forEach(([x,z])=>add(G.wheel,tyreMat,x,0.31,z));
+    [[1.3,0.86],[1.3,-0.86],[-1.3,0.86],[-1.3,-0.86]].forEach(([x,z])=>{ add(G.wheel,tyreMat,x,0.31,z); add(G.rim,rimMat,x,0.31,z).castShadow=false; add(G.hub,trimMat,x,0.31,z).castShadow=false; });
+    add(G.sill,trimMat,0,0.4,0).castShadow=false; add(G.bumper,trimMat,2.0,0.44,0).castShadow=false; add(G.bumper,trimMat,-2.0,0.44,0).castShadow=false;
+    const bl=add(G.blob,blobMat,0,0.025,0); bl.castShadow=false; bl.receiveShadow=false; bl.userData.noShadow=true; bl.renderOrder=-1;
     [0.62,-0.62].forEach(z=>{ add(G.light,tailMat,-2.03,0.86,z); add(G.light,headMat,2.02,0.74,z); });
     [0.98,-0.98].forEach(z=>add(G.mirror,bodyMat,0.62,1.05,z));
     grp.userData.bodyMat=bodyMat; return grp; }
 
+  // ---------- tree canopy: one lumpy smooth blob with baked occlusion (darker underneath and in the folds) ----------
+  let canopyCache=null;
+  function canopyGeo(){ if(canopyCache) return canopyCache; const g=new T.IcosahedronGeometry(1.5,3), pos=g.getAttribute('position'), v=new T.Vector3(), col=[];
+    const n3=(x,y,z)=>{ const xi=Math.floor(x),yi=Math.floor(y),zi=Math.floor(z),xf=x-xi,yf=y-yi,zf=z-zi, h=(a,b,c)=>hash(a*157+b*311+c*719), sm=t=>t*t*(3-2*t), u=sm(xf),w=sm(yf),q=sm(zf), L=(a,b,t)=>a+(b-a)*t;
+      return L(L(L(h(xi,yi,zi),h(xi+1,yi,zi),u),L(h(xi,yi+1,zi),h(xi+1,yi+1,zi),u),w),L(L(h(xi,yi,zi+1),h(xi+1,yi,zi+1),u),L(h(xi,yi+1,zi+1),h(xi+1,yi+1,zi+1),u),w),q); };
+    for(let i=0;i<pos.count;i++){ v.fromBufferAttribute(pos,i); const d=v.clone().normalize(), n=n3(d.x*2.2+3,d.y*2.2+7,d.z*2.2+11)*0.55+n3(d.x*5+1,d.y*5+2,d.z*5+3)*0.2, k=1+n*0.42-0.2;
+      v.multiplyScalar(k); pos.setXYZ(i,v.x,v.y,v.z); const ao=0.55+0.45*Math.min(1,Math.max(0,(d.y+0.6)/1.4))*(0.75+0.5*n); col.push(ao,ao,ao); }
+    g.setAttribute('color',new T.Float32BufferAttribute(col,3)); g.computeVertexNormals(); return canopyCache=g; }
   // ---------- people: cyclist + pedestrian, forward = world +y (three -z), animated by distance travelled ----------
   const limbG=new T.CylinderGeometry(1,1,1,8); limbG.translate(0,0.5,0);
   function torusGeo(R,r,rs,ts){ const pos=[],nor=[],idx=[]; for(let j=0;j<=rs;j++) for(let i=0;i<=ts;i++){ const u=i/ts*Math.PI*2, v=j/rs*Math.PI*2, cx=Math.cos(u)*R, cy=Math.sin(u)*R;
@@ -149,7 +166,7 @@ window.SeenStreet3D = (function(){
     const heads=[-0.62,0.62].map(()=>{ const L=new T.SpotLight(0xfff2dc,0,80,0.24,0.6,0.9); L.castShadow=false; scene.add(L); scene.add(L.target); return L; });
     const NL=8, pts=[], glows=[], gt=glowTex();
     for(let i=0;i<NL;i++){ const L=new T.PointLight(0xffc77a,0,24,1.3); L.visible=false; scene.add(L); pts.push(L);
-      const sp=new T.Sprite(new T.SpriteMaterial({map:gt,blending:T.AdditiveBlending,depthWrite:false,transparent:true,fog:false})); sp.scale.set(5,5,1); sp.visible=false; scene.add(sp); glows.push(sp); }
+      const sp=new T.Sprite(new T.SpriteMaterial({map:gt,blending:T.AdditiveBlending,depthWrite:false,transparent:true,fog:false})); sp.scale.set(3.2,3.2,1); sp.visible=false; scene.add(sp); glows.push(sp); }
     let lampOn=false, headOn=false, lampK=1;
     return { set(env){ lampOn = env==='night'||env==='rain'; headOn = lampOn; lampK = env==='night'?1:0.45; },
       update(x,y,th){ const f=[Math.sin(th),Math.cos(th)], rt=[Math.cos(th),-Math.sin(th)];
@@ -160,15 +177,27 @@ window.SeenStreet3D = (function(){
         pts.forEach((L,i)=>{ const p=near[i]&&near[i][0]; L.visible=!!p; if(p){ L.position.set(p[0],5.9,-p[1]); L.intensity=lampK*55; } });
         glows.forEach((g,i)=>{ const p=near[i]&&near[i][0]; g.visible=!!p; if(p){ g.position.set(p[0],6.0,-p[1]); g.material.opacity=lampK; } }); } }; }
 
+  // Bloom for night and rain: lamps, headlights and windows glow the way a camera sees them. Off in daylight (no cost).
+  function makePost(renderer,scene,camera){ const comps=new Map(); let on=false, strength=0.6;
+    // one composer per output size (the wizard draws the windscreen and both mirrors at different sizes every frame)
+    const get=(w,h)=>{ const k=w+'x'+h; let c=comps.get(k); if(!c){ if(comps.size>=4){ const [k0,c0]=comps.entries().next().value; c0.comp.dispose(); comps.delete(k0); }
+        const rt=new T.WebGLRenderTarget(w,h,{type:T.HalfFloatType,samples:4}), comp=new T.EffectComposer(renderer,rt); comp.setPixelRatio(1); comp.setSize(w,h);
+        const rp=new T.RenderPass(scene,camera), bloom=new T.UnrealBloomPass(new T.Vector2(w,h),strength,0.22,1.15); comp.addPass(rp); comp.addPass(bloom); comp.addPass(new T.OutputPass());
+        c={comp,rp,bloom}; comps.set(k,c); } c.bloom.strength=strength; return c; };
+    return { set(env){ on=(env==='night'||env==='rain') && !!T.EffectComposer; strength=env==='night'?0.32:0.2; },
+      get on(){ return on; },
+      // draws the bloomed frame into the bottom-left W×H of the canvas, where renderer.render with that viewport would
+      render(cam,W,H){ const c=get(W,H); c.rp.camera=cam; renderer.setViewport(0,0,W,H); c.comp.render(); } }; }
+
   // ---------- city ----------
   function create(cfg){
     const L=cfg.layout, scene=new T.Scene();
     const renderer=new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:true,alpha:false});
     renderer.outputColorSpace=T.SRGBColorSpace; renderer.toneMapping=T.ACESFilmicToneMapping; renderer.toneMappingExposure=1.0;
-    renderer.shadowMap.enabled=true; renderer.shadowMap.type=T.PCFSoftShadowMap; renderer.setPixelRatio(1);
+    renderer.shadowMap.enabled=true; renderer.shadowMap.type=T.PCFShadowMap; renderer.setPixelRatio(1);
     const camera=new T.PerspectiveCamera(50,2,0.3,450);
     const hemi=new T.HemisphereLight(0xcfe0f0,0x8f8478,1.2); scene.add(hemi);
-    const sun=new T.DirectionalLight(0xfff1dc,2.4); sun.castShadow=true; sun.shadow.mapSize.set(2048,2048); const sc=sun.shadow.camera; sc.left=-45; sc.right=45; sc.top=45; sc.bottom=-45; sc.near=1; sc.far=160; sun.shadow.bias=-0.0004; sun.shadow.normalBias=0.03; scene.add(sun); scene.add(sun.target);
+    const sun=new T.DirectionalLight(0xfff1dc,2.4); sun.castShadow=true; sun.shadow.mapSize.set(2048,2048); const sc=sun.shadow.camera; sc.left=-45; sc.right=45; sc.top=45; sc.bottom=-45; sc.near=1; sc.far=160; sun.shadow.bias=-0.0004; sun.shadow.normalBias=0.03; sun.shadow.radius=2.5; scene.add(sun); scene.add(sun.target);
     const facadeMats=[], lampGlows=[], pools=[];
     const [rx0,rx1]=L.road, y0=L.y0, y1=L.y1, sides=L.sides||[];
     const inSide=(y,m=0)=>sides.some(s=>y>s.y0-m && y<s.y1+m);
@@ -211,7 +240,7 @@ window.SeenStreet3D = (function(){
     tx.forEach((x,i)=>{ const dir=i?1:-1; for(let y=Math.ceil(y0/9)*9+2; y<y1; y+=9){ if(sideDir(y,dir,3)) continue; trees.push([x,y]); } });
     sides.forEach(s=>[-1,1].forEach(dir=>{ if(s.dir!==0&&s.dir!==dir) return; for(let k=1;k<s.len/9;k++){ const x=(dir<0?rx0:rx1)+dir*(k*9+2); trees.push([x,s.y0-1.6]); trees.push([x,s.y1+1.6]); } }));
     const trunkG=new T.CylinderGeometry(0.13,0.2,3.4,7); trunkG.translate(0,1.7,0); const trunkM=new T.MeshStandardMaterial({color:0x6b5a48,roughness:0.95});
-    const blobG=new T.IcosahedronGeometry(1.5,1); const leafM=new T.MeshStandardMaterial({color:0xffffff,roughness:0.9,flatShading:true});
+    const blobG=canopyGeo(); const leafM=new T.MeshStandardMaterial({color:0xffffff,roughness:0.85,vertexColors:true});
     const trunks=new T.InstancedMesh(trunkG,trunkM,trees.length), blobs=new T.InstancedMesh(blobG,leafM,trees.length*5); trunks.castShadow=blobs.castShadow=true; trunks.receiveShadow=blobs.receiveShadow=true;
     const leafCols=[0x4f6f3c,0x5d7a43,0x445f34,0x6a8448];
     trees.forEach(([x,y],i)=>{ o3.position.set(x,0,-y); o3.rotation.set(0,0,0); o3.scale.set(1,1,1); o3.updateMatrix(); trunks.setMatrixAt(i,o3.matrix);
@@ -242,18 +271,19 @@ window.SeenStreet3D = (function(){
     };
     let curEnv=null;
     function setEnv(env){ if(env===curEnv) return; curEnv=env; const E=ENVS[env];
-      scene.background=skyTex(...E.sky); scene.fog=new T.Fog(E.fog,E.fogN,E.fogF); scene.environment=envFor(env,...E.sky); scene.environmentIntensity=env==='night'?0.25:0.6;
+      scene.background=skyTex(...E.sky); scene.fog=new T.Fog(E.fog,E.fogN,E.fogF); scene.environment=envFor(env,...E.sky); scene.environmentIntensity=env==='night'?0.3:0.85;
       hemi.color.set(E.hemi[0]); hemi.groundColor.set(E.hemi[1]); hemi.intensity=E.hemi[2]; sun.color.set(E.sun[0]); sun.intensity=E.sun[1]; sun.castShadow=E.shadow;
       facadeMats.forEach(m=>m.emissiveIntensity=E.win); headM.emissiveIntensity=E.lamp?7:0; headMat.emissiveIntensity=E.lamp?4:0.3; rig.set(env); lampGlows.forEach(s=>{ s.visible=E.lamp; s.material.opacity=env==='night'?1:0.45; }); pools.forEach(p=>{ p.visible=E.lamp; p.material.opacity=env==='night'?1:0.35; });
-      roads.forEach(r=>{ r.material.roughness=E.road[0]; r.material.metalness=E.road[1]; }); tailMat.emissiveIntensity=env==='night'?1.6:0.6; renderer.toneMappingExposure=E.exp; }
+      roads.forEach(r=>{ r.material.roughness=E.road[0]; r.material.metalness=E.road[1]; }); tailMat.emissiveIntensity=env==='night'?1.6:0.6; renderer.toneMappingExposure=E.exp; post.set(env); }
     function setFocus(x,y){ sun.position.set(x+28,40,-y+16); sun.target.position.set(x,0,-y); sun.target.updateMatrixWorld(); }
     // pinhole camera with focal length f (px) and principal point (cx,cy) for an output of w×h px
     function setPinhole(w,h,f,cx,cy){ const fw=2*Math.max(cx,w-cx)+2, fh=2*Math.max(cy,h-cy)+2; camera.aspect=fw/fh; camera.fov=2*Math.atan(fh/2/f)*180/Math.PI; camera.setViewOffset(fw,fh,fw/2-cx,fh/2-cy,w,h); camera.updateProjectionMatrix(); }
     function setSize(w,h){ const c=renderer.domElement; if(c.width!==w||c.height!==h) renderer.setSize(w,h,false); }
     function project(x,y,z,w,h){ const v=P(x,y,z).project(camera); return [(v.x+1)/2*w,(1-v.y)/2*h,v.z]; }
-    function render(){ renderer.render(scene,camera); return renderer.domElement; }
+    const post=makePost(renderer,scene,camera);
+    function render(){ const c=renderer.domElement; if(post.on) post.render(camera,c.width,c.height); else renderer.render(scene,camera); return c; }
     setFocus((rx0+rx1)/2,(y0+y1)/2); setEnv(cfg.env||'day');
-    return {T,scene,camera,renderer,setEnv,setFocus,setPinhole,setSize,render,project,setParked,makeCar,zebras,P,makePerson3D,posePerson3D,night:rig};
+    return {T,scene,camera,renderer,setEnv,setFocus,setPinhole,setSize,render,project,setParked,makeCar,zebras,P,makePerson3D,posePerson3D,night:rig,post};
   }
 
   // ---------- finite city grid for participant driving ----------
@@ -266,7 +296,7 @@ window.SeenStreet3D = (function(){
     renderer.shadowMap.enabled=true; renderer.shadowMap.type=T.PCFShadowMap; renderer.setPixelRatio(1);
     const camera=new T.PerspectiveCamera(50,2,0.3,450);
     const hemi=new T.HemisphereLight(0xcfe0f0,0x8f8478,1.2); scene.add(hemi);
-    const sun=new T.DirectionalLight(0xfff1dc,2.4); sun.castShadow=true; sun.shadow.mapSize.set(2048,2048); const sc=sun.shadow.camera; sc.left=-45; sc.right=45; sc.top=45; sc.bottom=-45; sc.near=1; sc.far=160; sun.shadow.bias=-0.0004; sun.shadow.normalBias=0.03; scene.add(sun); scene.add(sun.target);
+    const sun=new T.DirectionalLight(0xfff1dc,2.4); sun.castShadow=true; sun.shadow.mapSize.set(2048,2048); const sc=sun.shadow.camera; sc.left=-45; sc.right=45; sc.top=45; sc.bottom=-45; sc.near=1; sc.far=160; sun.shadow.bias=-0.0004; sun.shadow.normalBias=0.03; sun.shadow.radius=2.5; scene.add(sun); scene.add(sun.target);
     const o3=new T.Object3D(); const TILE=320, batches={};
     const mat4=(x,y,z,rot,sx,sy,sz)=>{ o3.position.set(x,z,-y); o3.rotation.set(0,rot,0); o3.scale.set(sx,sy,sz); o3.updateMatrix(); return o3.matrix.clone(); };
     function inst(key,geo,mat,x,y,m,color,opts){ const k=Math.floor(x/TILE)+','+Math.floor(y/TILE)+'|'+key; let b=batches[k]; if(!b) b=batches[k]={geo,mat,list:[],colors:[],opts:opts||{}}; b.list.push(m); if(color!==undefined) b.colors.push(color); }
@@ -307,11 +337,11 @@ window.SeenStreet3D = (function(){
         for(let q=0;q<n;q++){ const p=P(R,s0,l0+w*(q+0.5)); bld(p[0],p[1],f[0]*face,f[1]*face,w); } });
     });
     // parked cars: instanced parts of a template car
-    const tpl=makeCar(0x111215); tpl.updateMatrixWorld(true); const parts=[]; tpl.traverse(m=>{ if(m.isMesh) parts.push({geo:m.geometry,mat:m.material,local:m.matrixWorld.clone()}); });
-    function parkedCar(x,y,rot){ const M=mat4(x,y,0,rot,1,1,1); parts.forEach(pt=>inst('car'+pt.geo.uuid+pt.mat.uuid,pt.geo,pt.mat,x,y,M.clone().multiply(pt.local),undefined,{cast:1,recv:1})); }
+    const tpl=makeCar(0x111215); tpl.updateMatrixWorld(true); const parts=[]; tpl.traverse(m=>{ if(m.isMesh) parts.push({geo:m.geometry,mat:m.material,local:m.matrixWorld.clone(),opts:m.userData.noShadow?{}:{cast:1,recv:1}}); });
+    function parkedCar(x,y,rot){ const M=mat4(x,y,0,rot,1,1,1); parts.forEach(pt=>inst('car'+pt.geo.uuid+pt.mat.uuid,pt.geo,pt.mat,x,y,M.clone().multiply(pt.local),undefined,pt.opts)); }
     // trees
     const trunkG=new T.CylinderGeometry(0.13,0.2,3.4,7); trunkG.translate(0,1.7,0); const trunkM=new T.MeshStandardMaterial({color:0x6b5a48,roughness:0.95});
-    const blobG=new T.IcosahedronGeometry(1.5,1); const leafM=new T.MeshStandardMaterial({color:0xffffff,roughness:0.9,flatShading:true}); const leafCols=[0x4f6f3c,0x5d7a43,0x445f34,0x6a8448]; let ti=0;
+    const blobG=canopyGeo(); const leafM=new T.MeshStandardMaterial({color:0xffffff,roughness:0.85,vertexColors:true}); const leafCols=[0x4f6f3c,0x5d7a43,0x445f34,0x6a8448]; let ti=0;
     function tree(x,y){ ti++; inst('trunk',trunkG,trunkM,x,y,mat4(x,y,0,0,1,1,1),undefined,{cast:1});
       [[0,4.5,0,1.35],[-0.8,4.0,0.3,1.0],[0.7,4.3,-0.3,1.05]].forEach(([dx,dz,dy,k],j)=>{ const kk=k*(0.85+hash(ti*5+j)*0.3); o3.position.set(x+dx,dz,-(y+dy)); o3.rotation.set(hash(ti+j),hash(ti*2+j),0); o3.scale.set(kk,kk*0.85,kk); o3.updateMatrix();
         inst('leaf',blobG,leafM,x,y,o3.matrix.clone(),new T.Color(leafCols[(ti+j)%4]),{cast:1,recv:1}); }); }
@@ -352,17 +382,18 @@ window.SeenStreet3D = (function(){
     };
     let curEnv=null;
     function setEnv(env){ if(env===curEnv) return; curEnv=env; const E=ENVS[env];
-      scene.background=skyTex(...E.sky); scene.fog=new T.Fog(E.fog,E.fogN,E.fogF); scene.environment=envFor(env,...E.sky); scene.environmentIntensity=env==='night'?0.25:0.6;
+      scene.background=skyTex(...E.sky); scene.fog=new T.Fog(E.fog,E.fogN,E.fogF); scene.environment=envFor(env,...E.sky); scene.environmentIntensity=env==='night'?0.3:0.85;
       hemi.color.set(E.hemi[0]); hemi.groundColor.set(E.hemi[1]); hemi.intensity=E.hemi[2]; sun.color.set(E.sun[0]); sun.intensity=E.sun[1]; sun.castShadow=E.shadow;
       facadeMats.forEach(m=>m.emissiveIntensity=E.win); headM.emissiveIntensity=E.lamp?7:0; headMat.emissiveIntensity=E.lamp?4:0.3; rig.set(env); pools.forEach(p=>p.visible=E.lamp); poolM.opacity=env==='night'?1:0.35;
-      roadMats.forEach(m=>{ m.roughness=E.road[0]; m.metalness=E.road[1]; }); tailMat.emissiveIntensity=env==='night'?1.6:0.6; renderer.toneMappingExposure=E.exp; }
+      roadMats.forEach(m=>{ m.roughness=E.road[0]; m.metalness=E.road[1]; }); tailMat.emissiveIntensity=env==='night'?1.6:0.6; renderer.toneMappingExposure=E.exp; post.set(env); }
     function setFocus(x,y){ sun.position.set(x+28,40,-y+16); sun.target.position.set(x,0,-y); sun.target.updateMatrixWorld(); }
     function setPinhole(w,h,f,cx,cy){ const fw=2*Math.max(cx,w-cx)+2, fh=2*Math.max(cy,h-cy)+2; camera.aspect=fw/fh; camera.fov=2*Math.atan(fh/2/f)*180/Math.PI; camera.setViewOffset(fw,fh,fw/2-cx,fh/2-cy,w,h); camera.updateProjectionMatrix(); }
     function setSize(w,h){ const c=renderer.domElement; if(c.width!==w||c.height!==h) renderer.setSize(w,h,false); }
     function project(x,y,z,w,h){ const v=new T.Vector3(x,z||0,-y).project(camera); return [(v.x+1)/2*w,(1-v.y)/2*h,v.z]; }
-    function render(){ renderer.render(scene,camera); return renderer.domElement; }
+    const post=makePost(renderer,scene,camera);
+    function render(){ const c=renderer.domElement; if(post.on) post.render(camera,c.width,c.height); else renderer.render(scene,camera); return c; }
     setFocus(span/2,span/2); setEnv(cfg.env||'day');
-    return {T,scene,camera,renderer,setEnv,setFocus,setPinhole,setSize,render,project,setParked:()=>{},makeCar,zebras:[],makePerson3D,posePerson3D,night:rig,instCount:Object.keys(batches).length};
+    return {T,scene,camera,renderer,setEnv,setFocus,setPinhole,setSize,render,project,setParked:()=>{},makeCar,zebras:[],makePerson3D,posePerson3D,night:rig,post,instCount:Object.keys(batches).length};
   }
   return {create,createGrid,makeCar,makePerson3D,posePerson3D};
 })();

@@ -61,7 +61,7 @@ function update3D(){
 function renderInto(st, cam, W, H){
   const R = st.renderer, rSize = st._rs || (st._rs = [0, 0]);
   if (W > rSize[0] || H > rSize[1]) { rSize[0] = Math.max(W, rSize[0]); rSize[1] = Math.max(H, rSize[1]); R.setSize(rSize[0], rSize[1], false); }
-  R.setScissorTest(true); R.setViewport(0, 0, W, H); R.setScissor(0, 0, W, H); R.render(st.scene, cam); R.setScissorTest(false);
+  R.setScissorTest(true); R.setViewport(0, 0, W, H); R.setScissor(0, 0, W, H); if (st.post && st.post.on) st.post.render(cam, W, H); else R.render(st.scene, cam); R.setScissorTest(false);
   return {cv: R.domElement, sx: 0, sy: rSize[1] - H};
 }
 function renderMirror(side, W, H){
@@ -84,7 +84,7 @@ function drawWindscreen(cv, maxW){
   const c = S.car, fx = Math.sin(c.theta), fy = Math.cos(c.theta);
   st.camera.position.set(c.x - fx * 0.2, 1.25, -(c.y - fy * 0.2)); st.camera.lookAt(c.x + fx * 10, 1.25, -(c.y + fy * 10));
   const r = renderInto(st, st.camera, W, H); ctx.drawImage(r.cv, r.sx, r.sy, W, H, 0, 0, w, h);
-  if (liveWorld() && window.SEEN_ROLE === 'windscreen') { const left = roadLeft(S.car); if (left !== null && left < 25) { const bh = h * 0.08; ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillRect(0, h * 0.12, w, bh); ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.font = `600 ${Math.round(bh * 0.42)}px ${FONT}`; ctx.fillText(S.car.v < 0.2 ? 'Dead end' : 'Dead end ahead', w / 2, h * 0.12 + bh * 0.64); ctx.textAlign = 'left'; } }
+  if (liveWorld() && window.SEEN_ROLE === 'windscreen') { const left = roadLeft(S.car); if (left !== null && left < 3 && S.car.v < 0.5) { const bh = h * 0.08; ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillRect(0, h * 0.12, w, bh); ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.font = `600 ${Math.round(bh * 0.42)}px ${FONT}`; ctx.fillText('Turn left or right to continue', w / 2, h * 0.12 + bh * 0.64); ctx.textAlign = 'left'; } }
   if (isLive() && !S.started && !SESSION.paused && window.SEEN_ROLE === 'windscreen') { ctx.fillStyle = 'rgba(0,0,0,.45)'; const bh = h * 0.09; ctx.fillRect(0, h * 0.78, w, bh); ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.font = `600 ${Math.round(bh * 0.42)}px ${FONT}`; ctx.fillText('Press the accelerator to start', w / 2, h * 0.78 + bh * 0.64); ctx.textAlign = 'left'; }
   if (false) { ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(0, h * 0.4, w, h * 0.2); ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.font = `700 ${Math.round(h * 0.06)}px ${FONT}`; ctx.fillText('End of route', w / 2, h * 0.5 + h * 0.02); ctx.textAlign = 'left'; }
   if (opts.env === 'rain') { ctx.fillStyle = 'rgba(225,235,250,.3)'; for (let i = 0; i < 140; i++) { const x = (i * 211.7) % w, y = (i * 97.3 + S.t * (25 + (i % 5) * 12) * (h / 600)) % h; ctx.beginPath(); ctx.arc(x, y, (2 + (i % 4)) * w / 1600, 0, 7); ctx.fill(); } }
