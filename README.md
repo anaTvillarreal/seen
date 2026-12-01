@@ -94,20 +94,3 @@ In 3D: emergency braking = red pulsing front rings + brake lights; Seen holding 
 
 ### Exterior simulator: thickness per view, receding side light
 Design panel → Light: **Thickness · side / front / back / top view**, one slider per view, so switching views keeps the light in proportion to the car (older saved variations carry their single thickness into every view). Placement → **Back view · side light at the front**: in the overtaking view the light along the side of the car thins toward the front of the car (40% by default; 100% = no taper). On the photo car, the light now scales with the car, so in the animated front and back approaches it grows as the car comes closer instead of keeping a minimum thickness.
-
-### Exterior simulator: simplified set (Dec)
-- Light options: Solid segment, Full line + hotspot, Double rail, Comet trail, Dot row, Equalizer bars, Pixel wave (now travels toward the person), Chunky blocks, Pictogram + line. Saved variations that used a removed option fall back to Solid segment.
-- Mirror light: Dot path, Light line, Pictogram only; no mirror light in the side view. All three grow (more dots, longer line, bigger symbol) as the road user gets closer.
-- No level buttons: the level and the light length follow distance. Animated front/back: the approach distance; still views: how big the person looks to the camera (Mouse demo: mouse height). Design panel → "Light length by distance" sets far / mid / close.
-- Animated views start paused at the beginning (front: car about 70 m away); **▶ Play / ❚❚ Pause** next to Replay (key P). The projection view follows.
-- Car illustration and "Use my car photo" are hidden.
-
-### Wizard pedestrians (Dec)
-- Crossing pedestrians (from right / left / random) are placed ahead by speed, so they reach your lane a little before the car gets there: always in view ahead, 22–80 m out, never inside a junction. If the driver doesn't react, Seen escalates to automatic braking.
-- Corner pedestrians wait at the kerb of the next junction at least 18 m ahead, facing the side street, and start crossing it when the car is about 4 s away. Turning into that street triggers Caution → Urgent and Seen holds the lane; going straight they stay irrelevant.
-
-### Rendering upgrade + no dead ends (Dec)
-- 3D: clear-coated car paint and reflective glass (parked cars now show their shape instead of black silhouettes), wheel rims and trim, soft contact shadows under cars, smoother tree canopies with baked shading, softer sun shadows, more environment reflection by day, and bloom at night and in rain (lamps, headlights, lit windows). Bloom is off by day, so daytime cost is unchanged. `js/three-min.js` now also bundles MeshPhysicalMaterial and the bloom post-processing passes.
-- The exterior simulator now uses the same `js/three-min.js` and `js/street3d.js` as the booth (the 575 KB of inline copies are gone), so both get the same 3D look.
-- Exterior car: in the animated side view the wheels turn with the car's speed (with a little motion blur). In the animated front view the body dives while the car brakes and rocks back when it stops (damped suspension), and front/back views have a slight road vibration while moving.
-- City grid: no dead ends. Streets stop at the outermost street, which runs round the city like a ring road. At the end of a street the car follows the bend by itself (the driver's chosen side, else the navigation side, else right); turns that would leave the city are not offered.

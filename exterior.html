@@ -818,16 +818,16 @@ function stepAnim(dt){ if(!animOn()) return; const v=st.view, sp=Math.max(5,+$('
 const CARPHYS={v:0, a:0, wheelA:0, pitch:0, pv:0, last:null, view:null, bump:0}; window.__carPhys=CARPHYS;   // read-only hook for testing
 const WHEELS_SIDE=[[.1756,.7886,.0625],[.8375,.7948,.0625]];   // wheel centres and rim radius in the side photo (fractions of its width)
 function carPhys(dt){ if(dt<=0) return; const P=CARPHYS, v=st.view;
-  if(!animOn()){ P.v=0; P.a=0; P.last=null; P.pitch+=(0-P.pitch)*Math.min(1,dt*6); P.pv=0; P.bump=0; return; }
+  if(!animOn()||!st.playing){ P.v=0; P.a=0; P.last=null; P.pitch+=(0-P.pitch)*Math.min(1,dt*6); P.pv=0; P.bump=0; return; }
   const pos= v==='side'? anim.y : v==='front'? -anim.d : (anim.Y||0);
   let vNow=0; if(P.last!==null && P.view===v){ const dv=(pos-P.last)/dt; vNow=Math.abs(dv)>40?P.v:Math.max(0,dv); }   // a loop restart jumps: keep the old speed
   P.last=pos; P.view=v;
-  const aNow=(vNow-P.v)/dt; P.a+=(aNow-P.a)*Math.min(1,dt*10); P.v=vNow;
+  const aNow=(P.v<0.05&&vNow>1)?0:(vNow-P.v)/dt; P.a+=(aNow-P.a)*Math.min(1,dt*4); P.v=vNow;   // the jump to cruising speed at the start is not an acceleration
   P.wheelA+=P.v*dt/0.33;                                          // 0.33 m tyre radius
   // suspension (front view): dive in proportion to deceleration, spring ~1.4 Hz, lightly damped so it rebounds at the stop
-  const target=Math.max(-0.012,Math.min(0.045,-P.a*0.014)), k=(2*Math.PI*1.4)**2, c=2*0.32*Math.sqrt(k);
+  const target=Math.max(0,Math.min(0.012,-P.a*0.0045)), k=(2*Math.PI*1.1)**2, c=2*0.85*Math.sqrt(k);
   P.pv+=(-k*(P.pitch-target)-c*P.pv)*dt; P.pitch+=P.pv*dt;
-  P.bump=P.v>0.3? Math.sin(st.t*2*Math.PI*2.1)*0.0025+Math.sin(st.t*2*Math.PI*4.7)*0.0012 : 0; }
+  P.bump=(v==='back'&&P.v>0.3)? Math.sin(st.t*2*Math.PI*2.1)*0.0008 : 0; }   // a faint road vibration in the back view only
 // side view: the rims turn with the car's speed (rotated copies of the photo's own wheels, with a little motion blur)
 function spinWheels(ctx,R){ const P=CARPHYS; if(st.view!=='side'||!animOn()||P.v<0.05||!tint.width) return; const w=P.v/0.33, blur=Math.min(0.5,w/60*0.6);
   for(const [u,v,rr] of WHEELS_SIDE){ const cx=R.x+u*R.w, cy=R.y+v*R.h, r=rr*R.w*1.02;
